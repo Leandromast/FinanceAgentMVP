@@ -6,6 +6,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from finance_mvp.localization import financial_role_label, planning_role_label, semantic_source_label
+
 
 @dataclass(frozen=True)
 class BatchFileSet:
@@ -203,33 +205,33 @@ class AuditSummary:
         metadata = self.metadata
         comparison = self.document_comparison
         lines = [
-            f"Batch: {self.batch_date}",
+            f"Lote: {self.batch_date}",
             f"CSV: {self.selected_csv}",
             f"PDF: {self.selected_pdf}",
             "",
-            "Statement metadata",
-            f"  Period: {metadata.period_from or 'N/A'} to {metadata.period_until or 'N/A'}",
-            f"  Currency: {metadata.currency or 'N/A'}",
-            f"  Account: {metadata.account_number or 'N/A'}",
-            f"  IBAN: {metadata.iban or 'N/A'}",
-            f"  Opening balance: {metadata.opening_balance if metadata.opening_balance is not None else 'N/A'}",
-            f"  Closing balance: {metadata.closing_balance if metadata.closing_balance is not None else 'N/A'}",
-            f"  CSV transaction count: {metadata.transaction_count if metadata.transaction_count is not None else 'N/A'}",
+            "Metadados do extrato",
+            f"  Período: {metadata.period_from or 'N/D'} até {metadata.period_until or 'N/D'}",
+            f"  Moeda: {metadata.currency or 'N/D'}",
+            f"  Conta: {metadata.account_number or 'N/D'}",
+            f"  IBAN: {metadata.iban or 'N/D'}",
+            f"  Saldo inicial: {metadata.opening_balance if metadata.opening_balance is not None else 'N/D'}",
+            f"  Saldo final: {metadata.closing_balance if metadata.closing_balance is not None else 'N/D'}",
+            f"  N.º de transações no CSV: {metadata.transaction_count if metadata.transaction_count is not None else 'N/D'}",
             "",
-            "Reconciliation",
-            f"  Total normalized rows: {self.total_transactions}",
-            f"  Running balances validated: {self.valid_running_balances}",
-            f"  Running balance failures: {self.reconciliation_failures}",
-            f"  Anomalies: {self.anomaly_count}",
+            "Reconciliação",
+            f"  Total de linhas normalizadas: {self.total_transactions}",
+            f"  Saldos correntes validados: {self.valid_running_balances}",
+            f"  Falhas no saldo corrente: {self.reconciliation_failures}",
+            f"  Anomalias: {self.anomaly_count}",
             "",
-            "CSV/PDF comparison",
-            f"  PDF created on: {self.pdf_audit.created_on or 'N/A'}",
-            f"  PDF current balance: {self.pdf_audit.current_balance if self.pdf_audit.current_balance is not None else 'N/A'}",
-            f"  IBAN match: {comparison.iban_match}",
-            f"  Closing balance match: {comparison.closing_balance_match}",
-            f"  Opening balance match: {comparison.opening_balance_match}",
-            f"  Balances missing in PDF: {len(comparison.running_balances_missing_in_pdf)}",
-            f"  Extra balances seen in PDF: {len(comparison.balances_seen_in_pdf_not_in_csv)}",
+            "Comparação CSV/PDF",
+            f"  PDF criado em: {self.pdf_audit.created_on or 'N/D'}",
+            f"  Saldo atual no PDF: {self.pdf_audit.current_balance if self.pdf_audit.current_balance is not None else 'N/D'}",
+            f"  IBAN coincide: {comparison.iban_match}",
+            f"  Saldo final coincide: {comparison.closing_balance_match}",
+            f"  Saldo inicial coincide: {comparison.opening_balance_match}",
+            f"  Saldos em falta no PDF: {len(comparison.running_balances_missing_in_pdf)}",
+            f"  Saldos extra vistos no PDF: {len(comparison.balances_seen_in_pdf_not_in_csv)}",
         ]
         return lines
 
@@ -422,28 +424,28 @@ class CategorizationResult:
     def summary_lines(self) -> list[str]:
         if self.skipped:
             return [
-                "Categorization",
-                f"  Skipped: {self.skip_reason or 'unknown reason'}",
+                "Categorização",
+                f"  Ignorada: {self.skip_reason or 'motivo desconhecido'}",
             ]
         uncategorized = sum(1 for item in self.assignments if item.needs_review)
         manual = sum(1 for item in self.assignments if item.user_override)
         recurring = sum(1 for item in self.assignments if item.is_recurring_candidate)
         source_counts = self.source_summary_counts()
         return [
-            "Categorization",
-            f"  Database: {self.database_path}",
-            f"  Transactions categorized: {len(self.assignments)}",
-            f"  Needs review: {uncategorized}",
-            f"  Manual overrides: {manual}",
-            f"  Recurring candidates: {recurring}",
-            f"  Manual override source count: {source_counts['manual_override']}",
-            f"  Local rule source count: {source_counts['local_rule']}",
-            f"  Merchant mapping source count: {source_counts['merchant_mapping']}",
-            f"  Web enrichment source count: {source_counts['web_enrichment']}",
-            f"  Heuristic source count: {source_counts['heuristic']}",
-            f"  Uncategorized source count: {source_counts['uncategorized']}",
-            f"  Web enrichment cache hits: {self.cache_hits}",
-            f"  Web enrichment lookups used: {self.enrichment_hits}",
+            "Categorização",
+            f"  Base de dados: {self.database_path}",
+            f"  Transações categorizadas: {len(self.assignments)}",
+            f"  Requer revisão: {uncategorized}",
+            f"  Overrides manuais: {manual}",
+            f"  Candidatos recorrentes: {recurring}",
+            f"  Contagem de origem manual_override: {source_counts['manual_override']}",
+            f"  Contagem de origem local_rule: {source_counts['local_rule']}",
+            f"  Contagem de origem merchant_mapping: {source_counts['merchant_mapping']}",
+            f"  Contagem de origem web_enrichment: {source_counts['web_enrichment']}",
+            f"  Contagem de origem heuristic: {source_counts['heuristic']}",
+            f"  Contagem de origem uncategorized: {source_counts['uncategorized']}",
+            f"  Hits de cache do enriquecimento web: {self.cache_hits}",
+            f"  Consultas de enriquecimento web usadas: {self.enrichment_hits}",
         ]
 
 
@@ -541,17 +543,17 @@ class HistoricalImportResult:
     def summary_lines(self) -> list[str]:
         overlap = self.overlap_summary
         return [
-            "Historical ledger",
-            f"  Account: {self.account.display_name}",
-            f"  Identity source: {self.account.identity_source}",
-            f"  Batch status: {self.processing_status}",
-            f"  Total batch rows: {self.total_rows}",
-            f"  Inserted historical transactions: {self.inserted_transactions}",
-            f"  Duplicate rows skipped: {self.duplicate_transactions}",
-            f"  Historical rows for account: {self.historical_transaction_count}",
-            f"  Overlap status: {overlap.overlap_type}",
-            f"  Looks like continuation: {overlap.looks_like_continuation}",
-            f"  Possible gap: {overlap.possible_gap}",
+            "Razão histórico",
+            f"  Conta: {self.account.display_name}",
+            f"  Origem da identidade: {self.account.identity_source}",
+            f"  Estado do lote: {self.processing_status}",
+            f"  Total de linhas do lote: {self.total_rows}",
+            f"  Transações históricas inseridas: {self.inserted_transactions}",
+            f"  Linhas duplicadas ignoradas: {self.duplicate_transactions}",
+            f"  Linhas históricas da conta: {self.historical_transaction_count}",
+            f"  Estado de sobreposição: {overlap.overlap_type}",
+            f"  Parece continuação: {overlap.looks_like_continuation}",
+            f"  Possível lacuna: {overlap.possible_gap}",
         ]
 
 
@@ -590,8 +592,11 @@ class FinancialSemanticsRecord:
             "canonical_merchant": self.canonical_merchant,
             "payment_type": self.payment_type,
             "financial_role": self.financial_role,
+            "financial_role_label": financial_role_label(self.financial_role),
             "planning_role": self.planning_role,
+            "planning_role_label": planning_role_label(self.planning_role),
             "semantic_source": self.semantic_source,
+            "semantic_source_label": semantic_source_label(self.semantic_source),
             "semantic_reason": self.semantic_reason,
             "semantic_detail": self.semantic_detail,
         }

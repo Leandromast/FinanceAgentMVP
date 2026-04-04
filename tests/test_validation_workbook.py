@@ -40,11 +40,11 @@ class ValidationWorkbookTests(unittest.TestCase):
             sheet_names = re.findall(r'<sheet name="([^"]+)"', workbook_xml)
             self.assertEqual(
                 [
-                    "Import History",
-                    "Historical Transactions",
-                    "Monthly Summary",
-                    "Monthly Category Summary",
-                    "Validation Diagnostics",
+                    "Histórico de Importações",
+                    "Transações Históricas",
+                    "Resumo Mensal",
+                    "Resumo Mensal por Categoria",
+                    "Diagnóstico de Validação",
                 ],
                 sheet_names,
             )
@@ -59,60 +59,60 @@ class ValidationWorkbookTests(unittest.TestCase):
             with ZipFile(generated_path) as workbook:
                 self.assertEqual(
                     [
-                        "batch_date",
-                        "account",
-                        "csv_file",
-                        "pdf_file",
-                        "period_start",
-                        "period_end",
-                        "inserted_transactions",
-                        "duplicate_transactions",
-                        "overlap_status",
-                        "import_timestamp",
+                        "data_lote",
+                        "conta",
+                        "ficheiro_csv",
+                        "ficheiro_pdf",
+                        "periodo_inicio",
+                        "periodo_fim",
+                        "transacoes_inseridas",
+                        "transacoes_duplicadas",
+                        "estado_sobreposicao",
+                        "timestamp_importacao",
                     ],
                     self._sheet_headers(workbook, 1),
                 )
                 self.assertEqual(
                     [
-                        "account",
-                        "batch_date",
-                        "source_row_number",
-                        "booking_date",
-                        "value_date",
-                        "trade_date",
-                        "signed_amount",
-                        "running_balance",
-                        "row_type",
-                        "canonical_merchant",
-                        "category",
-                        "subcategory",
-                        "category_source",
-                        "financial_role",
-                        "planning_role",
-                        "semantic_source",
+                        "conta",
+                        "data_lote",
+                        "linha_origem",
+                        "data_lancamento",
+                        "data_valor",
+                        "data_operacao",
+                        "montante_assinado",
+                        "saldo_corrente",
+                        "tipo_linha",
+                        "estabelecimento_canonico",
+                        "categoria",
+                        "subcategoria",
+                        "origem_categorizacao",
+                        "papel_financeiro",
+                        "papel_planeamento",
+                        "origem_semantica",
                     ],
                     self._sheet_headers(workbook, 2),
                 )
                 self.assertEqual(
                     [
-                        "month",
-                        "total_income",
-                        "total_expense",
-                        "total_transfers",
-                        "total_credit_card_payments",
-                        "total_investments",
-                        "total_fees",
-                        "total_taxes",
-                        "total_cash_withdrawals",
-                        "net_operating_cashflow",
+                        "mes",
+                        "total_receitas",
+                        "total_despesas",
+                        "total_transferencias",
+                        "total_pagamentos_cartao_credito",
+                        "total_investimentos",
+                        "total_tarifas",
+                        "total_impostos",
+                        "total_levantamentos_dinheiro",
+                        "fluxo_caixa_operacional_liquido",
                     ],
                     self._sheet_headers(workbook, 3),
                 )
                 self.assertEqual(
-                    ["month", "category", "subcategory", "amount", "transaction_count"],
+                    ["mes", "categoria", "subcategoria", "montante", "numero_transacoes"],
                     self._sheet_headers(workbook, 4),
                 )
-                self.assertEqual(["metric", "value"], self._sheet_headers(workbook, 5))
+                self.assertEqual(["metrica", "valor"], self._sheet_headers(workbook, 5))
 
     def test_export_does_not_alter_stored_data_or_immutable_fields(self) -> None:
         with repo_scratch_dir() as tmpdir:

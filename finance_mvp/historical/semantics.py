@@ -7,6 +7,18 @@ from decimal import Decimal
 from finance_mvp.domain.models import FinancialSemanticsRecord, HistoricalAccount, MonthlyAccountSummary
 
 ZERO = Decimal("0.00")
+FINANCIAL_ROLES = (
+    "income",
+    "expense",
+    "transfer",
+    "credit_card_payment",
+    "investment",
+    "fee",
+    "tax",
+    "cash_withdrawal",
+    "refund",
+    "unknown",
+)
 
 _SALARY_KEYWORDS = ("salary", "lohn", "payroll", "bonus", "wage")
 _REFUND_KEYWORDS = ("refund", "rueckerstattung", "rückerstattung", "chargeback", "reversal", "credit note")
@@ -322,6 +334,25 @@ def _semantics_record(
         semantic_reason=semantic_reason,
         semantic_detail=semantic_detail,
     )
+
+
+def manual_override_planning_role(financial_role: str, fallback: str) -> str:
+    role = str(financial_role or "").strip()
+    if role == "income":
+        return "fixed_recurring" if fallback == "fixed_recurring" else "unknown"
+    if role == "expense":
+        return fallback if fallback in {"fixed_recurring", "variable_recurring", "discretionary"} else "unknown"
+    if role == "transfer":
+        return "ignore_for_budget"
+    if role == "credit_card_payment":
+        return "settlement"
+    if role in {"investment", "fee", "tax"}:
+        return "non_operational"
+    if role == "cash_withdrawal":
+        return "ignore_for_budget"
+    if role == "refund":
+        return "ignore_for_budget"
+    return "unknown"
 
 
 def _looks_like_income(category, subcategory, canonical_merchant, description_lc: str) -> bool:

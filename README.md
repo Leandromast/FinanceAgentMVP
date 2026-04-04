@@ -52,10 +52,11 @@ Phase 3 does not yet include:
 Phase 3.5 adds financial semantics and monthly ledger summaries:
 
 - classifies persisted historical transactions with additive `financial_role` and `planning_role` fields
+- allows manual single-row override of `financial_role` in the historical transactions UI
 - keeps semantic traceability through `semantic_source`, `semantic_reason`, and `semantic_detail`
 - aggregates monthly history by financial meaning, not only by category
 - keeps transfers, card settlements, investments, fees, taxes, refunds, and cash withdrawals separate from normal spending
-- adds a read-only Monthly Summary view and export files for semantic and monthly validation
+- adds a Monthly Summary view, a Historical Transactions review view, and export files for semantic and monthly validation
 
 Phase 3.5 still does not include:
 
@@ -73,9 +74,11 @@ Phase 3.5 still does not include:
 - Reconciles running balances row by row, including opening balance rows
 - Categorizes reconciled transactions using deterministic rules, merchant mappings, recurring heuristics, optional cached web enrichment, and manual overrides
 - Stores categorization state and historical ledger state in `bank/categorization.sqlite3`
-- Provides separate review views for reconciliation and categorization
+- Stores manual `financial_role` overrides locally and reapplies them after automatic semantic refreshes
+- Provides separate review views for reconciliation, categorization, and historical financial semantics
 - Provides a minimal read-only Import History view
-- Provides a minimal read-only Monthly Summary view
+- Provides a Monthly Summary view and a Historical Transactions view for semantic review
+- Presents the desktop UI in Portuguese
 - Generates:
   - `bank/output/YYYYMMDD/normalized_transactions.csv`
   - `bank/output/YYYYMMDD/reconciliation_report.json`
@@ -91,6 +94,49 @@ Phase 3.5 still does not include:
   - `bank/output/YYYYMMDD/monthly_summary.json`
   - `bank/output/YYYYMMDD/monthly_category_summary.csv`
   - `bank/output/YYYYMMDD/financial_validation_report.xlsx`
+
+## Portuguese UI and stable internals
+
+The desktop UI is now presented in Portuguese, including:
+
+- tab names
+- buttons and labels
+- financial-role labels shown in the UI
+- validation workbook sheet names and headers
+
+Internal technical identifiers remain stable in English where persistence and compatibility matter, including:
+
+- SQLite schema and table names
+- internal `financial_role` enum values
+- reconciliation and categorization field names
+- JSON export keys
+
+This keeps the presentation layer localized without risking regressions in reconciliation, categorization precedence, web enrichment, deduplication, or historical semantics storage.
+
+## Manual financial_role override
+
+Manual `financial_role` override is additive and limited to historical transactions:
+
+- select a row in the `Transações Históricas` tab
+- choose the desired financial role from the Portuguese dropdown
+- save the override for that single row
+
+The application then:
+
+- persists the override locally in SQLite
+- marks the semantic trace as `manual_override`
+- records `semantic_reason` and `semantic_detail`
+- refreshes monthly summaries using the overridden `financial_role`
+
+The override does not change:
+
+- `signed_amount`
+- `running_balance`
+- `row_type`
+- `reconciliation_status`
+- `reconciliation_difference`
+- raw imported fields
+- transaction identity fields
 
 ## Categorization model
 

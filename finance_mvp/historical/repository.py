@@ -160,6 +160,19 @@ class HistoricalLedgerRepository:
                     FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS transaction_financial_semantic_overrides (
+                    historical_transaction_id INTEGER PRIMARY KEY,
+                    account_id INTEGER NOT NULL,
+                    financial_role TEXT NOT NULL,
+                    semantic_source TEXT NOT NULL DEFAULT 'manual_override',
+                    semantic_reason TEXT NOT NULL,
+                    semantic_detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS monthly_account_summary (
                     monthly_account_summary_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     account_id INTEGER NOT NULL,
@@ -481,6 +494,22 @@ class HistoricalLedgerRepository:
             ).fetchall()
         return tuple(rows)
 
+    def list_transaction_financial_semantic_overrides(
+        self,
+        account_id: int,
+    ) -> tuple[sqlite3.Row, ...]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM transaction_financial_semantic_overrides
+                WHERE account_id = ?
+                ORDER BY historical_transaction_id
+                """,
+                (account_id,),
+            ).fetchall()
+        return tuple(rows)
+
     def list_monthly_account_summaries(
         self,
         *,
@@ -736,6 +765,45 @@ class HistoricalLedgerRepository:
                     semantics.semantic_source,
                     semantics.semantic_reason,
                     semantics.semantic_detail,
+                ),
+            )
+
+    def upsert_transaction_semantic_override(
+        self,
+        *,
+        historical_transaction_id: int,
+        account_id: int,
+        financial_role: str,
+        semantic_source: str,
+        semantic_reason: str,
+        semantic_detail: str,
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO transaction_financial_semantic_overrides (
+                    historical_transaction_id,
+                    account_id,
+                    financial_role,
+                    semantic_source,
+                    semantic_reason,
+                    semantic_detail
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(historical_transaction_id) DO UPDATE SET
+                    account_id = excluded.account_id,
+                    financial_role = excluded.financial_role,
+                    semantic_source = excluded.semantic_source,
+                    semantic_reason = excluded.semantic_reason,
+                    semantic_detail = excluded.semantic_detail,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    historical_transaction_id,
+                    account_id,
+                    financial_role,
+                    semantic_source,
+                    semantic_reason,
+                    semantic_detail,
                 ),
             )
 

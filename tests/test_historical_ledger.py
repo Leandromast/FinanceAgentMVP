@@ -28,7 +28,9 @@ from finance_mvp.historical.service import (
     list_monthly_account_summaries,
     persist_historical_ledger,
     run_historical_deduplication_maintenance,
+    set_financial_role_override,
 )
+from finance_mvp.localization import financial_role_label
 from tests.support import repo_scratch_dir
 
 
@@ -1034,6 +1036,129 @@ class HistoricalLedgerTests(unittest.TestCase):
             self.assertEqual("0.00", may_summary["total_transfers"])
             self.assertEqual("0.00", may_summary["total_credit_card_payments"])
             self.assertEqual("3240.00", may_summary["net_operating_cashflow"])
+
+    def test_manual_financial_role_override_persists_and_takes_precedence(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            transaction = make_transaction(
+                1,
+                "Swisscard credit card bill payment",
+                "-900.00",
+                "4480.00",
+                booking_date=date(2026, 4, 4),
+            )
+            result = with_categorization(
+                make_result(
+                    batch_date="20260430",
+                    transactions=(transaction,),
+                    period_from=date(2026, 4, 1),
+                    period_until=date(2026, 4, 30),
+                ),
+                (
+                    make_assignment(
+                        transaction,
+                        canonical_merchant="Swisscard",
+                        payment_type="transfer",
+                        transaction_key="card-bill",
+                        category="Transfers",
+                        subcategory="Card Payment",
+                    ),
+                ),
+            )
+
+            persist_historical_ledger(result, tmpdir)
+            set_financial_role_override(
+                tmpdir,
+                historical_transaction_id=1,
+                financial_role="expense",
+            )
+
+            semantics = list_financial_semantics(tmpdir, account_id=1)
+            self.assertEqual("expense", semantics[0]["financial_role"])
+            self.assertEqual("manual_override", semantics[0]["semantic_source"])
+            self.assertEqual("manual_financial_role_override", semantics[0]["semantic_reason"])
+            self.assertTrue(semantics[0]["updated_at"])
+
+            connection = sqlite3.connect(tmpdir / "categorization.sqlite3")
+            connection.row_factory = sqlite3.Row
+            try:
+                override_row = connection.execute(
+                    """
+                    SELECT financial_role, semantic_source, semantic_reason, semantic_detail
+                    FROM transaction_financial_semantic_overrides
+                    WHERE historical_transaction_id = 1
+                    """
+                ).fetchone()
+            finally:
+                connection.close()
+
+            self.assertEqual("expense", override_row["financial_role"])
+            self.assertEqual("manual_override", override_row["semantic_source"])
+            self.assertIn("from credit_card_payment to expense", override_row["semantic_detail"])
+
+    def test_manual_financial_role_override_keeps_immutable_fields_unchanged(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            transaction = make_transaction(
+                1,
+                "Debit card payment Migros Basel",
+                "-42.00",
+                "958.00",
+                booking_date=date(2026, 6, 30),
+            )
+            result = with_categorization(
+                make_result(
+                    batch_date="20260630",
+                    transactions=(transaction,),
+                    period_from=date(2026, 6, 1),
+                    period_until=date(2026, 6, 30),
+                ),
+                (
+                    make_assignment(
+                        transaction,
+                        canonical_merchant="Migros",
+                        payment_type="card",
+                        transaction_key="integrity-check",
+                        category="Groceries",
+                    ),
+                ),
+            )
+
+            persist_historical_ledger(result, tmpdir)
+            set_financial_role_override(
+                tmpdir,
+                historical_transaction_id=1,
+                financial_role="transfer",
+            )
+
+            connection = sqlite3.connect(tmpdir / "categorization.sqlite3")
+            connection.row_factory = sqlite3.Row
+            try:
+                historical_row = connection.execute(
+                    """
+                    SELECT signed_amount, running_balance, row_type, reconciliation_status, reconciliation_difference
+                    FROM historical_transactions
+                    WHERE historical_transaction_id = 1
+                    """
+                ).fetchone()
+                semantics_row = connection.execute(
+                    """
+                    SELECT financial_role, semantic_source
+                    FROM transaction_financial_semantics
+                    WHERE historical_transaction_id = 1
+                    """
+                ).fetchone()
+            finally:
+                connection.close()
+
+            self.assertEqual("-42.00", historical_row["signed_amount"])
+            self.assertEqual("958.00", historical_row["running_balance"])
+            self.assertEqual("other", historical_row["row_type"])
+            self.assertEqual("matched", historical_row["reconciliation_status"])
+            self.assertEqual("0.00", historical_row["reconciliation_difference"])
+            self.assertEqual("transfer", semantics_row["financial_role"])
+            self.assertEqual("manual_override", semantics_row["semantic_source"])
+
+    def test_financial_role_label_localization_keeps_internal_value_stable(self) -> None:
+        self.assertEqual("Pagamento de Cartão de Crédito", financial_role_label("credit_card_payment"))
 
     def test_financial_semantics_refresh_keeps_immutable_and_categorization_fields_unchanged(self) -> None:
         with repo_scratch_dir() as tmpdir:

@@ -15,7 +15,12 @@ from finance_mvp.domain.models import (
     ProcessingResult,
 )
 from finance_mvp.historical.repository import HistoricalLedgerRepository
-from finance_mvp.historical.semantics import classify_historical_transaction, summarize_monthly_account
+from finance_mvp.historical.semantics import (
+    FINANCIAL_ROLES,
+    classify_historical_transaction,
+    manual_override_planning_role,
+    summarize_monthly_account,
+)
 from finance_mvp.reporting.validation_workbook import export_financial_validation_workbook
 
 LEGACY_FINGERPRINT_VERSION = "v1"
@@ -212,6 +217,7 @@ def list_import_history(bank_root: Path) -> tuple[dict[str, object], ...]:
         history.append(
             {
                 "batch_id": int(row["import_batch_id"]),
+                "account_id": int(row["account_id"]),
                 "batch_date": row["batch_date"],
                 "account_display": row["iban"] or row["account_number"] or row["account_key"],
                 "identity_source": row["identity_source"],
@@ -281,12 +287,17 @@ def list_financial_semantics(
         payload.append(
             {
                 "historical_transaction_id": int(row["historical_transaction_id"]),
+                "batch_date": row["first_seen_batch_date"],
                 "source_row_number": int(row["source_row_number"]),
                 "booking_date": row["booking_date"],
                 "value_date": row["value_date"],
                 "trade_date": row["trade_date"],
                 "raw_description": row["raw_description"],
                 "signed_amount": row["signed_amount"],
+                "running_balance": row["running_balance"],
+                "row_type": row["row_type"],
+                "reconciliation_status": row["reconciliation_status"],
+                "reconciliation_difference": row["reconciliation_difference"],
                 "category": row["category"],
                 "subcategory": row["subcategory"],
                 "canonical_merchant": row["canonical_merchant"],
@@ -296,9 +307,55 @@ def list_financial_semantics(
                 "semantic_source": semantics["semantic_source"],
                 "semantic_reason": semantics["semantic_reason"],
                 "semantic_detail": semantics["semantic_detail"],
+                "updated_at": semantics["updated_at"],
             }
         )
     return tuple(payload)
+
+
+def set_financial_role_override(
+    bank_root: Path,
+    *,
+    historical_transaction_id: int,
+    financial_role: str,
+) -> dict[str, object]:
+    normalized_role = str(financial_role or "").strip()
+    if normalized_role not in FINANCIAL_ROLES:
+        raise ValueError(f"Unsupported financial_role override: {financial_role}")
+
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    historical_row = repository.fetch_historical_transaction(historical_transaction_id)
+    if historical_row is None:
+        raise ValueError(f"Historical transaction {historical_transaction_id} was not found.")
+
+    account_id = int(historical_row["account_id"])
+    prior_semantics_by_id = {
+        int(item["historical_transaction_id"]): item
+        for item in repository.list_transaction_financial_semantics(account_id)
+    }
+    prior_semantics = prior_semantics_by_id.get(historical_transaction_id)
+    previous_role = "" if prior_semantics is None else str(prior_semantics["financial_role"] or "").strip()
+    repository.upsert_transaction_semantic_override(
+        historical_transaction_id=historical_transaction_id,
+        account_id=account_id,
+        financial_role=normalized_role,
+        semantic_source="manual_override",
+        semantic_reason="manual_financial_role_override",
+        semantic_detail=(
+            f"Manual financial_role override applied"
+            + (f" from {previous_role} to {normalized_role}" if previous_role else f" to {normalized_role}")
+        ),
+    )
+    account = repository.fetch_account_by_id(account_id)
+    if account is None:
+        raise RuntimeError(f"Account {account_id} was not found for manual override refresh.")
+    semantics_records, _summaries = _refresh_account_financial_views(repository, account)
+    updated = next(
+        item
+        for item in semantics_records
+        if item.historical_transaction_id == historical_transaction_id
+    )
+    return updated.to_dict()
 
 
 def generate_financial_validation_report(
@@ -381,7 +438,17 @@ def _refresh_account_financial_views(
     account: HistoricalAccount,
 ) -> tuple[tuple[FinancialSemanticsRecord, ...], tuple[MonthlyAccountSummary, ...]]:
     rows = repository.list_account_historical_transactions(account.account_id, active_only=True)
-    semantics_records = tuple(classify_historical_transaction(account.account_id, row) for row in rows)
+    overrides_by_transaction_id = {
+        int(row["historical_transaction_id"]): row
+        for row in repository.list_transaction_financial_semantic_overrides(account.account_id)
+    }
+    semantics_records = tuple(
+        _apply_semantic_override(
+            classify_historical_transaction(account.account_id, row),
+            overrides_by_transaction_id.get(int(row["historical_transaction_id"])),
+        )
+        for row in rows
+    )
     for semantics in semantics_records:
         repository.upsert_transaction_semantics(semantics)
     summaries = summarize_monthly_account(
@@ -391,6 +458,34 @@ def _refresh_account_financial_views(
     )
     repository.replace_monthly_account_summaries(account_id=account.account_id, summaries=summaries)
     return semantics_records, summaries
+
+
+def _apply_semantic_override(
+    semantics: FinancialSemanticsRecord,
+    override_row,
+) -> FinancialSemanticsRecord:
+    if override_row is None:
+        return semantics
+    overridden_role = str(override_row["financial_role"] or "").strip() or semantics.financial_role
+    return FinancialSemanticsRecord(
+        historical_transaction_id=semantics.historical_transaction_id,
+        account_id=semantics.account_id,
+        source_row_number=semantics.source_row_number,
+        booking_date=semantics.booking_date,
+        value_date=semantics.value_date,
+        trade_date=semantics.trade_date,
+        raw_description=semantics.raw_description,
+        signed_amount=semantics.signed_amount,
+        category=semantics.category,
+        subcategory=semantics.subcategory,
+        canonical_merchant=semantics.canonical_merchant,
+        payment_type=semantics.payment_type,
+        financial_role=overridden_role,
+        planning_role=manual_override_planning_role(overridden_role, semantics.planning_role),
+        semantic_source=str(override_row["semantic_source"] or "manual_override"),
+        semantic_reason=str(override_row["semantic_reason"] or "manual_financial_role_override"),
+        semantic_detail=str(override_row["semantic_detail"] or ""),
+    )
 
 
 def _analyze_overlap(result: ProcessingResult, prior_batches) -> ImportOverlapSummary:

@@ -18,7 +18,18 @@ from finance_mvp.historical.service import (
     generate_financial_validation_report,
     get_financial_validation_report_path,
     list_import_history,
+    list_financial_semantics,
     list_monthly_account_summaries,
+    set_financial_role_override,
+)
+from finance_mvp.historical.semantics import FINANCIAL_ROLES
+from finance_mvp.localization import (
+    column_label,
+    financial_role_label,
+    planning_role_label,
+    semantic_source_label,
+    tr,
+    tr_format,
 )
 from finance_mvp.categorization.services import (
     apply_category_to_similar_transactions,
@@ -93,7 +104,7 @@ class FinanceApp:
     def __init__(self, root: tk.Tk, bank_root: Path) -> None:
         self.root = root
         self.bank_root = bank_root
-        self.root.title("Personal Finance Reconciliation MVP")
+        self.root.title(tr("Personal Finance Reconciliation MVP"))
         self.root.geometry("1500x940")
 
         self.batch_discovery_snapshot = get_discovery_snapshot(bank_root)
@@ -101,7 +112,7 @@ class FinanceApp:
         self.batches = self.batch_discovery_snapshot.batches
         self.batch_lookup = {batch.batch_date: batch for batch in self.batches if batch.batch_date}
         self.selected_batch = tk.StringVar(value="")
-        self.summary_var = tk.StringVar(value="No batch processed yet.")
+        self.summary_var = tk.StringVar(value=tr("No batch processed yet."))
         self.current_result = None
 
         self.categorization_search_var = tk.StringVar()
@@ -113,14 +124,16 @@ class FinanceApp:
         self.filter_low_confidence_var = tk.BooleanVar(value=False)
         self.filter_needs_review_var = tk.BooleanVar(value=False)
         self.filter_recurring_var = tk.BooleanVar(value=False)
-        self.categorization_summary_var = tk.StringVar(value="Categorization source summary will appear after processing.")
+        self.categorization_summary_var = tk.StringVar(value=tr("Categorization source summary will appear after processing."))
         self.web_enrichment_summary_var = tk.StringVar(
-            value="Web enrichment is optional and only runs when triggered manually."
+            value=tr("Web enrichment is optional and only runs when triggered manually.")
         )
         self.enrichment_diagnostics_var = tk.StringVar(
             value="Enrichment diagnostics: provider configured unknown | cache rows 0 | failed rows 0"
         )
         self.enrichment_debug_report_var = tk.StringVar(value="Last debug report: not generated")
+        self.historical_semantics_rows: tuple[dict[str, object], ...] = ()
+        self.manual_financial_role_var = tk.StringVar(value=financial_role_label(FINANCIAL_ROLES[0]))
         self.manual_category_var = tk.StringVar()
         self.manual_subcategory_var = tk.StringVar()
         self.bulk_category_var = tk.StringVar()
@@ -160,6 +173,7 @@ class FinanceApp:
         self._refresh_batch_details()
         self._refresh_import_history()
         self._refresh_monthly_summary()
+        self._refresh_historical_transactions()
         self._refresh_enrichment_diagnostics_summary()
 
     def _bind_rule_preview_updates(self) -> None:
@@ -174,15 +188,15 @@ class FinanceApp:
         top = ttk.Frame(self.root, padding=12)
         top.pack(fill="x")
 
-        ttk.Label(top, text="Batch").grid(row=0, column=0, sticky="w")
+        ttk.Label(top, text=tr("Batch")).grid(row=0, column=0, sticky="w")
         values = [batch.batch_date for batch in self.batches if batch.batch_date]
         self.batch_combo = ttk.Combobox(top, values=values, textvariable=self.selected_batch, state="readonly", width=18)
         self.batch_combo.grid(row=0, column=1, sticky="w", padx=(8, 12))
         self.batch_combo.bind("<<ComboboxSelected>>", lambda _: self._refresh_batch_details())
 
-        ttk.Button(top, text="Refresh Batches", command=self._refresh_batches).grid(row=0, column=2, sticky="w")
-        ttk.Button(top, text="Run Reconciliation", command=self._run_selected_batch).grid(row=0, column=3, sticky="w", padx=(8, 0))
-        ttk.Button(top, text="Export Validation Workbook", command=self._export_validation_workbook).grid(
+        ttk.Button(top, text=tr("Refresh Batches"), command=self._refresh_batches).grid(row=0, column=2, sticky="w")
+        ttk.Button(top, text=tr("Run Reconciliation"), command=self._run_selected_batch).grid(row=0, column=3, sticky="w", padx=(8, 0))
+        ttk.Button(top, text=tr("Export Validation Workbook"), command=self._export_validation_workbook).grid(
             row=0,
             column=4,
             sticky="w",
@@ -190,7 +204,7 @@ class FinanceApp:
         )
         ttk.Label(top, textvariable=self.summary_var).grid(row=0, column=5, sticky="w", padx=(12, 0))
 
-        details = ttk.LabelFrame(self.root, text="Selected Batch", padding=12)
+        details = ttk.LabelFrame(self.root, text=tr("Selected Batch"), padding=12)
         details.pack(fill="x", padx=12, pady=(0, 12))
         self.details_text = tk.Text(details, height=4, wrap="word")
         self.details_text.pack(fill="x")
@@ -201,11 +215,12 @@ class FinanceApp:
 
         self.transaction_tree = self._build_transaction_tab(notebook)
         self.anomaly_tree = self._build_anomaly_tab(notebook)
-        self.summary_text = self._build_text_tab(notebook, "Statement Summary")
-        self.comparison_text = self._build_text_tab(notebook, "CSV/PDF Comparison")
-        self.batch_diagnostics_text = self._build_text_tab(notebook, "Batch Diagnostics")
-        self.import_history_text = self._build_text_tab(notebook, "Import History")
-        self.monthly_summary_text = self._build_text_tab(notebook, "Monthly Summary")
+        self.summary_text = self._build_text_tab(notebook, tr("Statement Summary"))
+        self.comparison_text = self._build_text_tab(notebook, tr("CSV/PDF Comparison"))
+        self.batch_diagnostics_text = self._build_text_tab(notebook, tr("Batch Diagnostics"))
+        self.import_history_text = self._build_text_tab(notebook, tr("Import History"))
+        self.monthly_summary_text = self._build_text_tab(notebook, tr("Monthly Summary"))
+        self.historical_transactions_tree = self._build_historical_transactions_tab(notebook)
         self._build_categorization_tab(notebook)
         self._build_merchant_mapping_tab(notebook)
         self._build_rules_tab(notebook)
@@ -286,7 +301,7 @@ class FinanceApp:
 
     def _build_transaction_tab(self, notebook: ttk.Notebook) -> ttk.Treeview:
         frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Transactions")
+        notebook.add(frame, text=tr("Transactions"))
         columns = (
             "source_row_number",
             "booking_date",
@@ -303,7 +318,7 @@ class FinanceApp:
         )
         tree = self._build_treeview_with_scrollbars(frame, columns=columns, show="headings")
         for column in columns:
-            tree.heading(column, text=column)
+            tree.heading(column, text=column_label(column))
             width = 110 if column not in {"raw_description", "counterparty_guess"} else 280
             tree.column(column, width=width, stretch=True)
         tree.tag_configure("anomaly", background="#ffe6e6")
@@ -312,13 +327,60 @@ class FinanceApp:
 
     def _build_anomaly_tab(self, notebook: ttk.Notebook) -> ttk.Treeview:
         frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Anomalies")
+        notebook.add(frame, text=tr("Anomalies"))
         columns = ("category", "severity", "source_row_number", "transaction_number", "message")
         tree = self._build_treeview_with_scrollbars(frame, columns=columns, show="headings")
         for column in columns:
-            tree.heading(column, text=column)
+            tree.heading(column, text=column_label(column))
             width = 120 if column != "message" else 800
             tree.column(column, width=width, stretch=True)
+        return tree
+
+    def _build_historical_transactions_tab(self, notebook: ttk.Notebook) -> ttk.Treeview:
+        frame = ttk.Frame(notebook)
+        notebook.add(frame, text=tr("Historical Transactions"))
+        controls = ttk.LabelFrame(frame, text=tr("Override Editor"), padding=8)
+        controls.pack(fill="x", padx=8, pady=(8, 4))
+        ttk.Label(controls, text=tr("Financial Role")).grid(row=0, column=0, sticky="w")
+        role_labels = [financial_role_label(role) for role in FINANCIAL_ROLES]
+        self.manual_financial_role_combo = ttk.Combobox(
+            controls,
+            textvariable=self.manual_financial_role_var,
+            state="readonly",
+            values=role_labels,
+            width=30,
+        )
+        self.manual_financial_role_combo.grid(row=0, column=1, sticky="w", padx=(8, 12))
+        ttk.Button(controls, text=tr("Save Financial Role"), command=self._save_financial_role_override).grid(
+            row=0,
+            column=2,
+            sticky="w",
+        )
+
+        columns = (
+            "historical_transaction_id",
+            "batch_date",
+            "source_row_number",
+            "booking_date",
+            "raw_description",
+            "signed_amount",
+            "financial_role",
+            "planning_role",
+            "semantic_source",
+            "semantic_reason",
+            "updated_at",
+        )
+        tree = self._build_treeview_with_scrollbars(frame, columns=columns, show="headings")
+        for column in columns:
+            tree.heading(column, text=column_label(column))
+            width = 130
+            if column == "raw_description":
+                width = 360
+            elif column in {"semantic_reason", "semantic_source"}:
+                width = 200
+            tree.column(column, width=width, stretch=True)
+        tree.tag_configure("manual_override", background="#e8f4ff")
+        tree.bind("<<TreeviewSelect>>", lambda _event: self._on_historical_transaction_selection())
         return tree
 
     def _build_text_tab(self, notebook: ttk.Notebook, title: str) -> tk.Text:
@@ -327,20 +389,20 @@ class FinanceApp:
         return self._build_text_widget(frame, wrap="none")
 
     def _build_categorization_tab(self, notebook: ttk.Notebook) -> None:
-        frame = self._create_scrollable_tab(notebook, "Categorization")
+        frame = self._create_scrollable_tab(notebook, tr("Categorization"))
 
-        filters = ttk.LabelFrame(frame, text="Filters", padding=8)
+        filters = ttk.LabelFrame(frame, text=tr("Filters"), padding=8)
         filters.pack(fill="x")
-        ttk.Checkbutton(filters, text="Uncategorized only", variable=self.filter_uncategorized_var).grid(
+        ttk.Checkbutton(filters, text=tr("Uncategorized only"), variable=self.filter_uncategorized_var).grid(
             row=0, column=0, sticky="w"
         )
-        ttk.Checkbutton(filters, text="Low confidence", variable=self.filter_low_confidence_var).grid(
+        ttk.Checkbutton(filters, text=tr("Low confidence"), variable=self.filter_low_confidence_var).grid(
             row=0, column=1, sticky="w", padx=(12, 0)
         )
-        ttk.Checkbutton(filters, text="Needs review", variable=self.filter_needs_review_var).grid(
+        ttk.Checkbutton(filters, text=tr("Needs review"), variable=self.filter_needs_review_var).grid(
             row=0, column=2, sticky="w", padx=(12, 0)
         )
-        ttk.Checkbutton(filters, text="Recurring candidates", variable=self.filter_recurring_var).grid(
+        ttk.Checkbutton(filters, text=tr("Recurring candidates"), variable=self.filter_recurring_var).grid(
             row=0, column=3, sticky="w", padx=(12, 0)
         )
         ttk.Label(filters, textvariable=self.categorization_summary_var, justify="left").grid(
@@ -355,33 +417,33 @@ class FinanceApp:
         ttk.Label(filters, textvariable=self.enrichment_debug_report_var, justify="left").grid(
             row=4, column=0, columnspan=7, sticky="w", pady=(4, 0)
         )
-        ttk.Label(filters, text="Category").grid(row=5, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(filters, text=tr("Category")).grid(row=5, column=0, sticky="w", pady=(8, 0))
         self.category_filter_combo = ttk.Combobox(
             filters, textvariable=self.categorization_category_var, state="readonly", width=22
         )
         self.category_filter_combo.grid(row=5, column=1, sticky="w", pady=(8, 0))
-        ttk.Label(filters, text="Merchant").grid(row=5, column=2, sticky="w", pady=(8, 0), padx=(12, 0))
+        ttk.Label(filters, text=tr("Merchant")).grid(row=5, column=2, sticky="w", pady=(8, 0), padx=(12, 0))
         ttk.Entry(filters, textvariable=self.categorization_merchant_var, width=24).grid(
             row=5, column=3, sticky="w", pady=(8, 0)
         )
-        ttk.Label(filters, text="Source").grid(row=5, column=4, sticky="w", pady=(8, 0), padx=(12, 0))
+        ttk.Label(filters, text=tr("Source")).grid(row=5, column=4, sticky="w", pady=(8, 0), padx=(12, 0))
         self.source_filter_combo = ttk.Combobox(
             filters, textvariable=self.categorization_source_var, state="readonly", width=18
         )
         self.source_filter_combo.grid(row=5, column=5, sticky="w", pady=(8, 0))
-        ttk.Label(filters, text="Payment Type").grid(row=6, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(filters, text=tr("Payment Type")).grid(row=6, column=0, sticky="w", pady=(8, 0))
         self.payment_filter_combo = ttk.Combobox(
             filters, textvariable=self.categorization_payment_type_var, state="readonly", width=18
         )
         self.payment_filter_combo.grid(row=6, column=1, sticky="w", pady=(8, 0))
-        ttk.Label(filters, text="Search").grid(row=6, column=2, sticky="w", pady=(8, 0))
+        ttk.Label(filters, text=tr("Search")).grid(row=6, column=2, sticky="w", pady=(8, 0))
         ttk.Entry(filters, textvariable=self.categorization_search_var, width=60).grid(
             row=6, column=3, columnspan=2, sticky="w", pady=(8, 0)
         )
-        ttk.Button(filters, text="Apply Filters", command=self._populate_categorization).grid(
+        ttk.Button(filters, text=tr("Apply Filters"), command=self._populate_categorization).grid(
             row=6, column=5, sticky="w", pady=(8, 0), padx=(12, 0)
         )
-        ttk.Button(filters, text="Reset", command=self._reset_categorization_filters).grid(
+        ttk.Button(filters, text=tr("Reset"), command=self._reset_categorization_filters).grid(
             row=6, column=6, sticky="w", pady=(8, 0), padx=(8, 0)
         )
 
@@ -415,7 +477,7 @@ class FinanceApp:
         for column, width in headings.items():
             self.categorization_tree.heading(
                 column,
-                text=column,
+                text=column_label(column),
                 command=(lambda selected_column=column: self._sort_categorization_by(selected_column))
                 if column in self._CATEGORIZATION_SORTABLE_COLUMNS
                 else "",
@@ -499,7 +561,7 @@ class FinanceApp:
         self._refresh_category_choices()
 
     def _build_merchant_mapping_tab(self, notebook: ttk.Notebook) -> None:
-        frame = self._create_scrollable_tab(notebook, "Merchant Mapping")
+        frame = self._create_scrollable_tab(notebook, tr("Merchant Mapping"))
 
         filters = ttk.LabelFrame(frame, text="Search", padding=8)
         filters.pack(fill="x")
@@ -573,7 +635,7 @@ class FinanceApp:
         )
 
     def _build_rules_tab(self, notebook: ttk.Notebook) -> None:
-        frame = self._create_scrollable_tab(notebook, "Rules")
+        frame = self._create_scrollable_tab(notebook, tr("Rules"))
 
         table_frame = ttk.Frame(frame)
         table_frame.pack(fill="both", expand=True)
@@ -669,9 +731,9 @@ class FinanceApp:
         previous_selection = self.selected_batch.get()
         self._reload_batch_discovery(select_latest=True)
         latest_valid = self.batch_discovery_snapshot.latest_valid_batch
-        latest_text = latest_valid.batch_date if latest_valid is not None else "None"
+        latest_text = latest_valid.batch_date if latest_valid is not None else "Nenhum"
         self.summary_var.set(
-            f"Refreshed batch discovery. Latest valid batch: {latest_text}. Previously selected: {previous_selection or 'None'}."
+            f"Deteção de lotes atualizada. Último lote válido: {latest_text}. Seleção anterior: {previous_selection or 'Nenhum'}."
         )
         self._refresh_batch_details()
 
@@ -681,20 +743,20 @@ class FinanceApp:
             self._set_text(
                 self.details_text,
                 (
-                    "No batch selected.\n"
-                    f"Resolved bank directory: {self.batch_discovery_snapshot.resolved_bank_root}\n"
-                    f"Diagnostics report: {self.batch_discovery_report_path}"
+                    "Nenhum lote selecionado.\n"
+                    f"Diretório bank resolvido: {self.batch_discovery_snapshot.resolved_bank_root}\n"
+                    f"Relatório de diagnóstico: {self.batch_discovery_report_path}"
                 ),
             )
             return
-        issues = "\n".join(batch.issues) if batch.issues else "None"
+        issues = "\n".join(batch.issues) if batch.issues else "Nenhum"
         details = (
-            f"Batch date: {batch.batch_date}\n"
+            f"Data do lote: {batch.batch_date}\n"
             f"CSV: {batch.csv_path}\n"
             f"PDF: {batch.pdf_path}\n"
-            f"Issues: {issues}\n"
-            f"Resolved bank directory: {self.batch_discovery_snapshot.resolved_bank_root}\n"
-            f"Diagnostics report: {self.batch_discovery_report_path}"
+            f"Problemas: {issues}\n"
+            f"Diretório bank resolvido: {self.batch_discovery_snapshot.resolved_bank_root}\n"
+            f"Relatório de diagnóstico: {self.batch_discovery_report_path}"
         )
         self._set_text(self.details_text, details)
 
@@ -703,29 +765,29 @@ class FinanceApp:
             return
         snapshot = self.batch_discovery_snapshot
         lines = [
-            f"Resolved bank directory: {snapshot.resolved_bank_root}",
-            f"Diagnostics report: {self.batch_discovery_report_path}",
-            f"Latest valid batch: {snapshot.latest_valid_batch.batch_date if snapshot.latest_valid_batch else 'None'}",
+            f"Diretório bank resolvido: {snapshot.resolved_bank_root}",
+            f"Relatório de diagnóstico: {self.batch_discovery_report_path}",
+            f"Último lote válido: {snapshot.latest_valid_batch.batch_date if snapshot.latest_valid_batch else 'Nenhum'}",
             "",
-            "All entries found under bank/:",
+            "Todas as entradas encontradas em bank/:",
         ]
         if snapshot.entries:
             for entry in snapshot.entries:
                 lines.append(f"- {entry.name}: {entry.reason}")
         else:
-            lines.append("- No entries found.")
-        lines.extend(["", "Valid batches:"])
+            lines.append("- Nenhuma entrada encontrada.")
+        lines.extend(["", "Lotes válidos:"])
         if snapshot.valid_batches:
             for batch in snapshot.valid_batches:
                 lines.append(f"- {batch.batch_date}: csv={batch.csv_path} pdf={batch.pdf_path}")
         else:
-            lines.append("- No valid batches discovered.")
-        lines.extend(["", "Ignored entries:"])
+            lines.append("- Nenhum lote válido encontrado.")
+        lines.extend(["", "Entradas ignoradas:"])
         if snapshot.ignored_entries:
             for entry in snapshot.ignored_entries:
                 lines.append(f"- {entry.name}: {entry.reason}")
         else:
-            lines.append("- No ignored entries.")
+            lines.append("- Nenhuma entrada ignorada.")
         self._set_text(self.batch_diagnostics_text, "\n".join(lines))
 
     def _refresh_import_history(self) -> None:
@@ -733,16 +795,16 @@ class FinanceApp:
             return
         history = list_import_history(self.bank_root)
         if not history:
-            self._set_text(self.import_history_text, "No historical imports registered yet.")
+            self._set_text(self.import_history_text, tr("No historical imports registered yet."))
             return
         lines: list[str] = []
         for item in history:
             lines.extend(
                 [
-                    f"Batch {item['batch_date']} | Account {item['account_display']}",
-                    f"  Period: {item['period_start'] or 'N/A'} to {item['period_end'] or 'N/A'}",
-                    f"  Status: {item['processing_status']} | Inserted: {item['inserted_transaction_count']} | Duplicates: {item['duplicate_transaction_count']}",
-                    f"  Overlap: {item['overlap_status']} | Imported at: {item['imported_at'] or 'N/A'}",
+                    f"Lote {item['batch_date']} | Conta {item['account_display']}",
+                    f"  Período: {item['period_start'] or 'N/D'} até {item['period_end'] or 'N/D'}",
+                    f"  Estado: {item['processing_status']} | Inseridas: {item['inserted_transaction_count']} | Duplicadas: {item['duplicate_transaction_count']}",
+                    f"  Sobreposição: {item['overlap_status']} | Importado em: {item['imported_at'] or 'N/D'}",
                     "",
                 ]
             )
@@ -759,36 +821,110 @@ class FinanceApp:
                 account_id=self.current_result.historical_import_result.account.account_id,
             )
         if not summaries:
-            self._set_text(self.monthly_summary_text, "No monthly summaries available yet.")
+            self._set_text(self.monthly_summary_text, tr("No monthly summaries available yet."))
             return
         lines: list[str] = []
         for item in summaries:
             lines.extend(
                 [
-                    f"{item['month']} | Account {item['account_display']}",
-                    f"  Income: {item['total_income']} | Expense: {item['total_expense']} | Transfers: {item['total_transfers']}",
-                    f"  Card payments: {item['total_credit_card_payments']} | Investments: {item['total_investments']} | Fees: {item['total_fees']}",
-                    f"  Taxes: {item['total_taxes']} | Cash withdrawals: {item['total_cash_withdrawals']} | Net: {item['net_operating_cashflow']}",
+                    f"{item['month']} | Conta {item['account_display']}",
+                    f"  Receitas: {item['total_income']} | Despesas: {item['total_expense']} | Transferências: {item['total_transfers']}",
+                    f"  Pagamentos de cartão: {item['total_credit_card_payments']} | Investimentos: {item['total_investments']} | Tarifas: {item['total_fees']}",
+                    f"  Impostos: {item['total_taxes']} | Levantamentos: {item['total_cash_withdrawals']} | Líquido: {item['net_operating_cashflow']}",
                     "",
                 ]
             )
         self._set_text(self.monthly_summary_text, "\n".join(lines).rstrip())
 
+    def _refresh_historical_transactions(self) -> None:
+        if not hasattr(self, "historical_transactions_tree"):
+            return
+        self.historical_transactions_tree.delete(*self.historical_transactions_tree.get_children())
+        account_id = None
+        if self.current_result is not None and self.current_result.historical_import_result is not None:
+            account_id = self.current_result.historical_import_result.account.account_id
+        else:
+            history = list_import_history(self.bank_root)
+            if history:
+                account_id = int(history[0]["account_id"])
+        if account_id is None:
+            self.historical_semantics_rows = ()
+            return
+        self.historical_semantics_rows = list_financial_semantics(self.bank_root, account_id=account_id)
+        for row in self.historical_semantics_rows:
+            tags = ("manual_override",) if row["semantic_source"] == "manual_override" else ()
+            self.historical_transactions_tree.insert(
+                "",
+                "end",
+                values=(
+                    row["historical_transaction_id"],
+                    row["batch_date"] or "",
+                    row["source_row_number"],
+                    row["booking_date"] or "",
+                    row["raw_description"],
+                    row["signed_amount"],
+                    financial_role_label(row["financial_role"]),
+                    planning_role_label(row["planning_role"]),
+                    semantic_source_label(row["semantic_source"]),
+                    row["semantic_reason"] or "",
+                    row["updated_at"] or "",
+                ),
+                tags=tags,
+            )
+
+    def _on_historical_transaction_selection(self) -> None:
+        selection = self.historical_transactions_tree.selection()
+        if not selection:
+            return
+        values = self.historical_transactions_tree.item(selection[0], "values")
+        if len(values) >= 7:
+            self.manual_financial_role_var.set(values[6])
+
+    def _save_financial_role_override(self) -> None:
+        selection = self.historical_transactions_tree.selection()
+        if not selection:
+            messagebox.showerror(tr("Missing selection"), tr("Select one row first."))
+            return
+        values = self.historical_transactions_tree.item(selection[0], "values")
+        historical_transaction_id = int(values[0])
+        selected_label = self.manual_financial_role_var.get().strip()
+        role_lookup = {financial_role_label(role): role for role in FINANCIAL_ROLES}
+        selected_role = role_lookup.get(selected_label)
+        if selected_role is None:
+            raise ValueError(f"Unsupported localized financial role label: {selected_label}")
+        set_financial_role_override(
+            self.bank_root,
+            historical_transaction_id=historical_transaction_id,
+            financial_role=selected_role,
+        )
+        self._refresh_historical_transactions()
+        self._refresh_monthly_summary()
+        self.summary_var.set(
+            tr_format(
+                "Saved financial role override for transaction {transaction_id}.",
+                transaction_id=historical_transaction_id,
+            )
+        )
+
     def _run_selected_batch(self) -> None:
         batch = self.batch_lookup.get(self.selected_batch.get())
         if batch is None:
-            messagebox.showerror("Missing batch", "Please select a valid batch.")
+            messagebox.showerror(tr("Missing batch"), tr("Please select a valid batch."))
             return
         try:
             self.current_result = process_batch(batch, self.bank_root)
         except Exception as exc:  # pragma: no cover
-            messagebox.showerror("Processing failed", str(exc))
+            messagebox.showerror(tr("Processing failed"), str(exc))
             return
 
-        self.web_enrichment_summary_var.set("Web enrichment is optional and only runs when triggered manually.")
+        self.web_enrichment_summary_var.set(tr("Web enrichment is optional and only runs when triggered manually."))
         self._refresh_processed_result(
             self.current_result,
-            status_message=f"Processed {self.current_result.batch.batch_date} into {self.current_result.output_directory}",
+            status_message=tr_format(
+                "Processed {batch_date} into {output_directory}",
+                batch_date=self.current_result.batch.batch_date,
+                output_directory=self.current_result.output_directory,
+            ),
         )
 
     def _export_validation_workbook(self) -> None:
@@ -798,7 +934,7 @@ class FinanceApp:
         else:
             selected_batch = self.batch_lookup.get(self.selected_batch.get())
             if selected_batch is None:
-                messagebox.showerror("Missing batch", "Please select a valid batch first.")
+                messagebox.showerror(tr("Missing batch"), tr("Please select a valid batch first."))
                 return
             account_id = None
             batch_date = selected_batch.batch_date
@@ -810,9 +946,9 @@ class FinanceApp:
                 account_id=account_id,
             )
         except Exception as exc:  # pragma: no cover
-            messagebox.showerror("Export failed", str(exc))
+            messagebox.showerror(tr("Export failed"), str(exc))
             return
-        self.summary_var.set(f"Validation workbook exported to {generated_path}")
+        self.summary_var.set(tr_format("Validation workbook exported to {path}", path=generated_path))
 
     def _populate_transactions(self, result) -> None:
         self.transaction_tree.delete(*self.transaction_tree.get_children())
@@ -1359,6 +1495,7 @@ class FinanceApp:
         self._set_text(self.comparison_text, json.dumps(self.current_result.document_comparison.to_dict(), indent=2))
         self._refresh_import_history()
         self._refresh_monthly_summary()
+        self._refresh_historical_transactions()
         self._refresh_category_choices()
         self._populate_categorization()
         self._populate_merchant_mappings()

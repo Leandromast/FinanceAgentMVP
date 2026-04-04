@@ -9,6 +9,7 @@ from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from finance_mvp.historical.repository import HistoricalLedgerRepository
+from finance_mvp.localization import financial_role_label, planning_role_label, semantic_source_label
 
 
 @dataclass(frozen=True)
@@ -90,18 +91,18 @@ def _build_import_history_sheet(import_history, account_display_by_id: dict[int,
             )
         )
     return WorkbookSheet(
-        name="Import History",
+        name="Histórico de Importações",
         headers=(
-            "batch_date",
-            "account",
-            "csv_file",
-            "pdf_file",
-            "period_start",
-            "period_end",
-            "inserted_transactions",
-            "duplicate_transactions",
-            "overlap_status",
-            "import_timestamp",
+            "data_lote",
+            "conta",
+            "ficheiro_csv",
+            "ficheiro_pdf",
+            "periodo_inicio",
+            "periodo_fim",
+            "transacoes_inseridas",
+            "transacoes_duplicadas",
+            "estado_sobreposicao",
+            "timestamp_importacao",
         ),
         rows=tuple(rows),
     )
@@ -130,30 +131,30 @@ def _build_historical_transactions_sheet(
                 row["category"] or "",
                 row["subcategory"] or "",
                 row["category_source"] or "",
-                "" if semantics is None else semantics["financial_role"] or "",
-                "" if semantics is None else semantics["planning_role"] or "",
-                "" if semantics is None else semantics["semantic_source"] or "",
+                "" if semantics is None else financial_role_label(semantics["financial_role"]),
+                "" if semantics is None else planning_role_label(semantics["planning_role"]),
+                "" if semantics is None else semantic_source_label(semantics["semantic_source"]),
             )
         )
     return WorkbookSheet(
-        name="Historical Transactions",
+        name="Transações Históricas",
         headers=(
-            "account",
-            "batch_date",
-            "source_row_number",
-            "booking_date",
-            "value_date",
-            "trade_date",
-            "signed_amount",
-            "running_balance",
-            "row_type",
-            "canonical_merchant",
-            "category",
-            "subcategory",
-            "category_source",
-            "financial_role",
-            "planning_role",
-            "semantic_source",
+            "conta",
+            "data_lote",
+            "linha_origem",
+            "data_lancamento",
+            "data_valor",
+            "data_operacao",
+            "montante_assinado",
+            "saldo_corrente",
+            "tipo_linha",
+            "estabelecimento_canonico",
+            "categoria",
+            "subcategoria",
+            "origem_categorizacao",
+            "papel_financeiro",
+            "papel_planeamento",
+            "origem_semantica",
         ),
         rows=tuple(rows),
     )
@@ -177,18 +178,18 @@ def _build_monthly_summary_sheet(monthly_summary_rows) -> WorkbookSheet:
             )
         )
     return WorkbookSheet(
-        name="Monthly Summary",
+        name="Resumo Mensal",
         headers=(
-            "month",
-            "total_income",
-            "total_expense",
-            "total_transfers",
-            "total_credit_card_payments",
-            "total_investments",
-            "total_fees",
-            "total_taxes",
-            "total_cash_withdrawals",
-            "net_operating_cashflow",
+            "mes",
+            "total_receitas",
+            "total_despesas",
+            "total_transferencias",
+            "total_pagamentos_cartao_credito",
+            "total_investimentos",
+            "total_tarifas",
+            "total_impostos",
+            "total_levantamentos_dinheiro",
+            "fluxo_caixa_operacional_liquido",
         ),
         rows=tuple(rows),
     )
@@ -223,8 +224,8 @@ def _build_monthly_category_summary_sheet(historical_rows, semantics_by_transact
         )
 
     return WorkbookSheet(
-        name="Monthly Category Summary",
-        headers=("month", "category", "subcategory", "amount", "transaction_count"),
+        name="Resumo Mensal por Categoria",
+        headers=("mes", "categoria", "subcategoria", "montante", "numero_transacoes"),
         rows=tuple(rows),
     )
 
@@ -244,19 +245,19 @@ def _build_validation_diagnostics_sheet(import_history, historical_rows, semanti
     )
 
     rows: list[tuple[object, ...]] = [
-        ("total historical transactions", len(historical_rows)),
-        ("total duplicates skipped", total_duplicates_skipped),
-        ("uncategorized count", uncategorized_count),
+        ("total de transações históricas", len(historical_rows)),
+        ("total de duplicadas ignoradas", total_duplicates_skipped),
+        ("total sem categoria", uncategorized_count),
     ]
     for source, count in sorted(category_source_counts.items()):
-        rows.append((f"count by category_source: {source}", count))
+        rows.append((f"contagem por category_source: {source}", count))
     for role, count in sorted(financial_role_counts.items()):
-        rows.append((f"count by financial_role: {role}", count))
-    rows.append(("count with missing semantic classification", missing_semantic_classification))
+        rows.append((f"contagem por financial_role: {financial_role_label(role)}", count))
+    rows.append(("contagem com classificação semântica em falta", missing_semantic_classification))
 
     return WorkbookSheet(
-        name="Validation Diagnostics",
-        headers=("metric", "value"),
+        name="Diagnóstico de Validação",
+        headers=("metrica", "valor"),
         rows=tuple(rows),
     )
 
@@ -424,7 +425,7 @@ def _core_properties_xml() -> str:
         'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
         "<dc:creator>Codex</dc:creator>"
         "<cp:lastModifiedBy>Codex</cp:lastModifiedBy>"
-        "<dc:title>Financial Validation Report</dc:title>"
+        "<dc:title>Relatório de Validação Financeira</dc:title>"
         "</cp:coreProperties>"
     )
 
