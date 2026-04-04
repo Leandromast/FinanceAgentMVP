@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from datetime import date
 from pathlib import Path
@@ -13,11 +14,21 @@ from finance_mvp.domain.models import (
 )
 from finance_mvp.historical.repository import HistoricalLedgerRepository
 
+LEGACY_FINGERPRINT_VERSION = "v1"
+STABLE_FINGERPRINT_VERSION = "v2"
+
 
 def persist_historical_ledger(result: ProcessingResult, bank_root: Path) -> HistoricalImportResult:
     repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
     account = _resolve_account(repository, result)
-    _refresh_fingerprint_aliases(repository, account.account_id, account.account_key)
+    diagnostics_dir = bank_root.parent / "diagnostics"
+    maintenance = _backfill_stable_fingerprints_and_repair_duplicates(
+        repository,
+        account.account_id,
+        account.account_key,
+    )
+    _write_fingerprint_migration_report(diagnostics_dir, account, repository, maintenance)
+    _write_deduplication_repair_report(diagnostics_dir, account, repository, maintenance)
     csv_path = _path_text(result.batch.csv_path)
     pdf_path = _path_text(result.batch.pdf_path)
     existing_batch = repository.fetch_batch(
@@ -55,7 +66,11 @@ def persist_historical_ledger(result: ProcessingResult, bank_root: Path) -> Hist
             categorization_transaction_key = transaction_key_by_row.get(transaction.source_row_number)
             fingerprint = build_transaction_fingerprint(account, transaction, categorization)
             existing_link = existing_links.get(transaction.source_row_number)
-            fingerprint_row = repository.fetch_fingerprint(account.account_id, fingerprint)
+            fingerprint_row = repository.fetch_fingerprint(
+                account.account_id,
+                fingerprint,
+                preferred_versions=(STABLE_FINGERPRINT_VERSION, LEGACY_FINGERPRINT_VERSION),
+            )
             existing_link_transaction_id = None
             if existing_link is not None and existing_link["historical_transaction_id"]:
                 existing_link_transaction_id = int(existing_link["historical_transaction_id"])
@@ -127,6 +142,7 @@ def persist_historical_ledger(result: ProcessingResult, bank_root: Path) -> Hist
                 fingerprint=fingerprint,
                 historical_transaction_id=historical_transaction_id,
                 duplicate_reason="fingerprint_match_existing_transaction",
+                fingerprint_version=STABLE_FINGERPRINT_VERSION,
             )
             repository.upsert_batch_transaction_link(
                 import_batch_id=batch_id,
@@ -438,22 +454,136 @@ def _final_overlap_type(
     return overlap.overlap_type
 
 
-def _refresh_fingerprint_aliases(
+def run_historical_deduplication_maintenance(bank_root: Path) -> dict[str, object]:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    diagnostics_dir = bank_root.parent / "diagnostics"
+    report: dict[str, object] = {
+        "accounts": [],
+        "database_path": str(repository.database_path),
+    }
+    connection = repository._connect()
+    try:
+        account_rows = connection.execute(
+            "SELECT account_id, account_key, identity_source, iban, account_number, account_owner_marker, currency FROM accounts ORDER BY account_id"
+        ).fetchall()
+    finally:
+        connection.close()
+    for row in account_rows:
+        account = HistoricalAccount(
+            account_id=int(row["account_id"]),
+            account_key=row["account_key"],
+            identity_source=row["identity_source"],
+            iban=row["iban"],
+            account_number=row["account_number"],
+            account_owner_marker=row["account_owner_marker"],
+            currency=row["currency"],
+        )
+        maintenance = _backfill_stable_fingerprints_and_repair_duplicates(
+            repository,
+            account.account_id,
+            account.account_key,
+        )
+        _write_fingerprint_migration_report(diagnostics_dir, account, repository, maintenance)
+        _write_deduplication_repair_report(diagnostics_dir, account, repository, maintenance)
+        report["accounts"].append(
+            {
+                "account_id": account.account_id,
+                "account_key": account.account_key,
+                "maintenance": maintenance,
+            }
+        )
+    return report
+
+
+def _backfill_stable_fingerprints_and_repair_duplicates(
     repository: HistoricalLedgerRepository,
     account_id: int,
     account_key: str,
-) -> None:
-    rows = repository.list_account_historical_transactions(account_id)
-    aliases: list[tuple[str, int, str]] = []
+) -> dict[str, object]:
+    rows = repository.list_account_historical_transactions(account_id, active_only=True)
+    groups: dict[str, list[object]] = {}
     for row in rows:
         fingerprint = build_historical_row_fingerprint(account_key, row)
-        duplicate_reason = f"stable_identity_fingerprint_v2:{row['historical_transaction_id']}"
-        aliases.append((fingerprint, int(row["historical_transaction_id"]), duplicate_reason))
-    repository.replace_fingerprint_aliases(
-        account_id=account_id,
-        fingerprint_version="v2",
-        aliases=tuple(aliases),
-    )
+        groups.setdefault(fingerprint, []).append(row)
+
+    inserted_or_updated_aliases = 0
+    duplicate_groups_detected = 0
+    repaired_duplicates = 0
+    repaired_batch_ids: set[int] = set()
+    repaired_rows: list[dict[str, object]] = []
+    for fingerprint, collision_rows in groups.items():
+        ordered_rows = sorted(
+            collision_rows,
+            key=lambda row: (
+                row["first_seen_batch_date"] or "",
+                int(row["first_seen_batch_id"]),
+                int(row["historical_transaction_id"]),
+            ),
+        )
+        canonical = ordered_rows[0]
+        canonical_id = int(canonical["historical_transaction_id"])
+        repository.upsert_fingerprint(
+            account_id=account_id,
+            fingerprint=fingerprint,
+            historical_transaction_id=canonical_id,
+            duplicate_reason=f"stable_identity_fingerprint_v2:{canonical_id}",
+            fingerprint_version=STABLE_FINGERPRINT_VERSION,
+        )
+        inserted_or_updated_aliases += 1
+        if len(ordered_rows) == 1:
+            continue
+
+        duplicate_groups_detected += 1
+        for duplicate in ordered_rows[1:]:
+            duplicate_id = int(duplicate["historical_transaction_id"])
+            repair_reason = f"stable_v2_duplicate_of:{canonical_id}"
+            repository.record_duplicate_repair(
+                account_id=account_id,
+                canonical_historical_transaction_id=canonical_id,
+                duplicate_historical_transaction_id=duplicate_id,
+                repaired_batch_id=int(duplicate["first_seen_batch_id"]),
+                fingerprint=fingerprint,
+                fingerprint_version=STABLE_FINGERPRINT_VERSION,
+                reason=repair_reason,
+            )
+            repository.reassign_fingerprints(
+                from_historical_transaction_id=duplicate_id,
+                to_historical_transaction_id=canonical_id,
+                duplicate_reason=f"repaired_to_canonical_transaction:{canonical_id}",
+            )
+            batch_ids = repository.update_batch_links_for_repaired_duplicate(
+                duplicate_historical_transaction_id=duplicate_id,
+                canonical_historical_transaction_id=canonical_id,
+                duplicate_reason=repair_reason,
+            )
+            repository.invalidate_historical_transaction(
+                historical_transaction_id=duplicate_id,
+                canonical_historical_transaction_id=canonical_id,
+                reason=repair_reason,
+            )
+            repaired_batch_ids.update(batch_ids)
+            repaired_duplicates += 1
+            repaired_rows.append(
+                {
+                    "canonical_historical_transaction_id": canonical_id,
+                    "duplicate_historical_transaction_id": duplicate_id,
+                    "repaired_batch_id": int(duplicate["first_seen_batch_id"]),
+                    "fingerprint": fingerprint,
+                    "reason": repair_reason,
+                }
+            )
+
+    for batch_id in sorted(repaired_batch_ids):
+        _refresh_batch_summary(repository, batch_id)
+
+    return {
+        "active_historical_transactions": len(rows),
+        "v2_aliases_upserted": inserted_or_updated_aliases,
+        "duplicate_groups_detected": duplicate_groups_detected,
+        "repaired_duplicates": repaired_duplicates,
+        "repaired_rows": repaired_rows,
+        "repaired_batch_ids": sorted(repaired_batch_ids),
+    }
 
 
 def build_historical_row_fingerprint(account_key: str, row) -> str:
@@ -474,3 +604,122 @@ def build_historical_row_fingerprint(account_key: str, row) -> str:
         ]
     )
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _refresh_batch_summary(repository: HistoricalLedgerRepository, import_batch_id: int) -> None:
+    row = repository.fetch_import_batch_by_id(import_batch_id)
+    if row is None:
+        return
+    inserted_count, duplicate_count = repository.summarize_batch_links(import_batch_id)
+    overlap_payload = json.loads(row["overlap_summary_json"] or "{}")
+    overlap = ImportOverlapSummary(
+        overlap_exists=bool(overlap_payload.get("overlap_exists", False)),
+        overlap_type=str(overlap_payload.get("overlap_type", "not_checked")),
+        overlapping_batch_dates=tuple(overlap_payload.get("overlapping_batch_dates", ())),
+        duplicate_rows_detected=int(overlap_payload.get("duplicate_rows_detected", 0) or 0),
+        looks_like_continuation=bool(overlap_payload.get("looks_like_continuation", False)),
+        possible_gap=bool(overlap_payload.get("possible_gap", False)),
+        gap_days=overlap_payload.get("gap_days"),
+        has_prior_history=bool(overlap_payload.get("has_prior_history", False)),
+        full_duplicate_batch=bool(overlap_payload.get("full_duplicate_batch", False)),
+    )
+    refreshed = ImportOverlapSummary(
+        overlap_exists=overlap.overlap_exists or duplicate_count > 0,
+        overlap_type=_final_overlap_type(
+            overlap,
+            int(row["row_count"] or 0),
+            duplicate_count,
+            str(row["processing_status"]),
+        ),
+        overlapping_batch_dates=overlap.overlapping_batch_dates,
+        duplicate_rows_detected=duplicate_count,
+        looks_like_continuation=overlap.looks_like_continuation,
+        possible_gap=overlap.possible_gap,
+        gap_days=overlap.gap_days,
+        has_prior_history=overlap.has_prior_history,
+        full_duplicate_batch=duplicate_count == int(row["row_count"] or 0) and int(row["row_count"] or 0) > 0,
+    )
+    repository.update_import_batch_counts_and_status(
+        import_batch_id=import_batch_id,
+        inserted_transaction_count=inserted_count,
+        duplicate_transaction_count=duplicate_count,
+        overlap_warning=refreshed.overlap_exists or refreshed.possible_gap,
+        overlap_status=refreshed.overlap_type,
+        overlap_summary=refreshed.to_dict(),
+    )
+
+
+def _write_fingerprint_migration_report(
+    diagnostics_dir: Path,
+    account: HistoricalAccount,
+    repository: HistoricalLedgerRepository,
+    maintenance: dict[str, object],
+) -> None:
+    diagnostics_dir.mkdir(parents=True, exist_ok=True)
+    lines = [
+        "# Fingerprint Migration Report",
+        "",
+        f"- account: `{account.display_name}`",
+        f"- account_key: `{account.account_key}`",
+        f"- historical transactions (active): `{repository.count_historical_transactions(account.account_id, active_only=True)}`",
+        f"- historical transactions (all): `{repository.count_historical_transactions(account.account_id, active_only=False)}`",
+        f"- v1 fingerprint rows: `{repository.count_fingerprint_rows(account.account_id, fingerprint_version=LEGACY_FINGERPRINT_VERSION)}`",
+        f"- v2 fingerprint rows: `{repository.count_fingerprint_rows(account.account_id, fingerprint_version=STABLE_FINGERPRINT_VERSION)}`",
+        f"- repair rows recorded: `{repository.count_repair_rows(account.account_id)}`",
+        f"- v2 aliases upserted this run: `{maintenance['v2_aliases_upserted']}`",
+        f"- duplicate groups detected this run: `{maintenance['duplicate_groups_detected']}`",
+        f"- repaired overlap rows this run: `{maintenance['repaired_duplicates']}`",
+        f"- repaired batches this run: `{', '.join(str(batch_id) for batch_id in maintenance['repaired_batch_ids']) or 'none'}`",
+        "",
+        "## Current dedupe behavior",
+        "",
+        f"- preferred fingerprint version: `{STABLE_FINGERPRINT_VERSION}`",
+        f"- legacy fingerprint version kept readable: `{LEGACY_FINGERPRINT_VERSION}`",
+        "- new imports check stable v2 fingerprints first and only coexist with legacy v1 rows for auditability",
+        "- repaired duplicates are invalidated in-place and their batch links are rewritten to the canonical historical transaction",
+    ]
+    (diagnostics_dir / "fingerprint_migration_report.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+
+
+def _write_deduplication_repair_report(
+    diagnostics_dir: Path,
+    account: HistoricalAccount,
+    repository: HistoricalLedgerRepository,
+    maintenance: dict[str, object],
+) -> None:
+    repaired_rows = maintenance["repaired_rows"]
+    if not repaired_rows:
+        return
+    diagnostics_dir.mkdir(parents=True, exist_ok=True)
+    batch_ids = maintenance["repaired_batch_ids"]
+    batch_suffix = "_".join(str(batch_id) for batch_id in batch_ids) if batch_ids else "all"
+    batch_dates: list[str] = []
+    for batch_id in batch_ids:
+        row = repository.fetch_import_batch_by_id(batch_id)
+        if row is not None:
+            batch_dates.append(str(row["batch_date"]))
+    primary_date = batch_dates[-1] if batch_dates else batch_suffix
+    lines = [
+        f"# Deduplication Repair Report {primary_date}",
+        "",
+        f"- account: `{account.display_name}`",
+        f"- repaired overlap rows: `{maintenance['repaired_duplicates']}`",
+        f"- affected batch ids: `{', '.join(str(batch_id) for batch_id in batch_ids) or 'none'}`",
+        f"- affected batch dates: `{', '.join(batch_dates) or 'none'}`",
+        "",
+        "## Repaired rows",
+        "",
+    ]
+    for item in repaired_rows:
+        lines.extend(
+            [
+                f"- canonical historical_transaction_id: `{item['canonical_historical_transaction_id']}`",
+                f"- duplicate historical_transaction_id: `{item['duplicate_historical_transaction_id']}`",
+                f"- repaired batch id: `{item['repaired_batch_id']}`",
+                f"- stable v2 fingerprint: `{item['fingerprint']}`",
+                f"- reason: `{item['reason']}`",
+                "",
+            ]
+        )
+    target = diagnostics_dir / f"deduplication_repair_{primary_date}.md"
+    target.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")

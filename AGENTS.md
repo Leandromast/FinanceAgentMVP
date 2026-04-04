@@ -446,3 +446,50 @@ The system should store:
 ### Scope constraint
 Do not implement forecast, budget, or 12-month cash flow in Phase 3.
 This phase is only the historical ledger foundation required before those later capabilities.
+
+## Phase 3.5 guardrails: financial semantics and monthly ledger
+
+Phase 3.5 must extend the historical ledger with financial meaning and monthly aggregation.
+
+This phase must remain additive and must not break:
+- reconciliation
+- parsing
+- categorization
+- rules
+- merchant mapping
+- web enrichment
+- historical deduplication
+- existing UI screens
+
+### Objective
+The system must evolve from a historical technical ledger into a financial ledger that can distinguish:
+- real income
+- real expense
+- transfer
+- settlement
+- fee
+- tax
+- refund
+- investment
+- unknown
+
+### Financial semantics rule
+In addition to category/subcategory, each historical transaction should support explicit financial interpretation fields such as:
+- financial_role
+- planning_role
+
+These fields must be additive and must not overwrite reconciliation/base transaction fields.
+
+### Monthly ledger objective
+The system must support monthly aggregation across historical transactions.
+
+Monthly aggregation must not rely only on category.
+It must respect financial semantics so that:
+- transfers are not treated like normal expenses
+- card settlements are distinguishable from real consumption
+- investment movements are distinguishable from operating cash flow
+
+### Scope constraint
+Do not implement full forecast, budget, or 12-month planning yet.
+This phase is only the semantic and monthly-ledger foundation required before those later capabilities.
+

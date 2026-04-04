@@ -222,7 +222,6 @@ This avoids silently mixing unrelated accounts into one ledger.
 Duplicate detection uses a stable fingerprint built from:
 
 - matched account identity
-- transaction number when present
 - booking, value, and trade dates
 - signed amount
 - normalized description basis
@@ -230,6 +229,14 @@ Duplicate detection uses a stable fingerprint built from:
 - running balance
 
 Duplicates are not silently discarded. The application records the batch-to-transaction link and whether a row was inserted or skipped as a duplicate.
+
+Fingerprint versioning is explicit:
+
+- `v1` is the legacy persisted fingerprint shape kept for auditability and backward compatibility.
+- `v2` is the current stable identity model used for new imports and preferred dedupe lookups.
+- Historical maintenance backfills missing `v2` rows into `transaction_fingerprints` without deleting legacy `v1` rows.
+- Overlapping imports now check `v2` first, so an old batch stored only with `v1` can still match a new overlapping row once the `v2` alias is materialized.
+- If an older overlap already inserted duplicate historical rows before `v2` aliases existed, maintenance records a repair entry, invalidates the later duplicate historical row, rewrites its batch link to the canonical row, and updates the affected batch counts.
 
 Overlap detection summarizes whether a new batch appears to be:
 
