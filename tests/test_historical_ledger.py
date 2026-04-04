@@ -23,7 +23,9 @@ from finance_mvp.historical.service import (
     LEGACY_FINGERPRINT_VERSION,
     STABLE_FINGERPRINT_VERSION,
     build_transaction_fingerprint,
+    list_financial_semantics,
     list_import_history,
+    list_monthly_account_summaries,
     persist_historical_ledger,
     run_historical_deduplication_maintenance,
 )
@@ -891,6 +893,206 @@ class HistoricalLedgerTests(unittest.TestCase):
             self.assertEqual("local_rule", categorized.assignments[0].category_source)
             self.assertEqual(1, historical.inserted_transactions)
             self.assertEqual(1, len(history_rows))
+
+    def test_financial_semantics_classify_core_roles_with_traceability(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            salary = make_transaction(1, "Salary April", "5000.00", "6000.00", booking_date=date(2026, 4, 1))
+            groceries = make_transaction(2, "Debit card payment Migros Basel", "-120.00", "5880.00", booking_date=date(2026, 4, 2))
+            transfer = make_transaction(3, "Transfer to savings account", "-500.00", "5380.00", booking_date=date(2026, 4, 3))
+            card_bill = make_transaction(4, "Swisscard credit card bill payment", "-900.00", "4480.00", booking_date=date(2026, 4, 4))
+            investment = make_transaction(5, "Interactive Brokers transfer", "-800.00", "3680.00", booking_date=date(2026, 4, 5))
+            fee = make_transaction(6, "Account fee monthly package", "-5.00", "3675.00", booking_date=date(2026, 4, 6))
+            tax = make_transaction(7, "Finanzverwaltung Basel", "-200.00", "3475.00", booking_date=date(2026, 4, 7))
+            cash = make_transaction(
+                8,
+                "ATM Withdrawal Basel",
+                "-100.00",
+                "3375.00",
+                booking_date=date(2026, 4, 8),
+                row_type="cash_withdrawal",
+            )
+            refund = make_transaction(9, "Refund Zalando", "50.00", "3425.00", booking_date=date(2026, 4, 9))
+            result = with_categorization(
+                make_result(
+                    batch_date="20260430",
+                    transactions=(salary, groceries, transfer, card_bill, investment, fee, tax, cash, refund),
+                    period_from=date(2026, 4, 1),
+                    period_until=date(2026, 4, 30),
+                ),
+                (
+                    make_assignment(salary, canonical_merchant="Employer AG", payment_type="bank_transfer", transaction_key="salary", category="Income", subcategory="Salary"),
+                    make_assignment(groceries, canonical_merchant="Migros", payment_type="card", transaction_key="groceries", category="Groceries"),
+                    make_assignment(transfer, canonical_merchant="Savings Account", payment_type="transfer", transaction_key="transfer", category="Transfers", subcategory="Internal Transfer"),
+                    make_assignment(card_bill, canonical_merchant="Swisscard", payment_type="transfer", transaction_key="card-bill", category="Transfers", subcategory="Card Payment"),
+                    make_assignment(investment, canonical_merchant="Interactive Brokers", payment_type="bank_transfer", transaction_key="investment", category="Investments"),
+                    make_assignment(fee, canonical_merchant="UBS", payment_type="fee", transaction_key="fee", category="Fees"),
+                    make_assignment(tax, canonical_merchant="Finanzverwaltung", payment_type="bank_transfer", transaction_key="tax", category="Taxes"),
+                    make_assignment(cash, canonical_merchant="Cash Withdrawal", payment_type="cash", transaction_key="cash", category="Cash"),
+                    make_assignment(refund, canonical_merchant="Zalando", payment_type="card", transaction_key="refund", category="Shopping"),
+                ),
+            )
+
+            persist_historical_ledger(result, tmpdir)
+            semantics = list_financial_semantics(tmpdir, account_id=1)
+            semantics_by_description = {item["raw_description"]: item for item in semantics}
+
+            self.assertEqual("income", semantics_by_description["Salary April"]["financial_role"])
+            self.assertEqual("expense", semantics_by_description["Debit card payment Migros Basel"]["financial_role"])
+            self.assertEqual("transfer", semantics_by_description["Transfer to savings account"]["financial_role"])
+            self.assertEqual("credit_card_payment", semantics_by_description["Swisscard credit card bill payment"]["financial_role"])
+            self.assertEqual("investment", semantics_by_description["Interactive Brokers transfer"]["financial_role"])
+            self.assertEqual("fee", semantics_by_description["Account fee monthly package"]["financial_role"])
+            self.assertEqual("tax", semantics_by_description["Finanzverwaltung Basel"]["financial_role"])
+            self.assertEqual("cash_withdrawal", semantics_by_description["ATM Withdrawal Basel"]["financial_role"])
+            self.assertEqual("refund", semantics_by_description["Refund Zalando"]["financial_role"])
+            self.assertEqual("fixed_recurring", semantics_by_description["Salary April"]["planning_role"])
+            self.assertEqual("settlement", semantics_by_description["Swisscard credit card bill payment"]["planning_role"])
+            self.assertTrue(semantics_by_description["Account fee monthly package"]["semantic_reason"])
+            self.assertIn(
+                semantics_by_description["Debit card payment Migros Basel"]["semantic_source"],
+                {"rule_based", "inferred_local"},
+            )
+
+    def test_monthly_aggregation_respects_financial_roles(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            april = with_categorization(
+                make_result(
+                    batch_date="20260430",
+                    transactions=(
+                        make_transaction(1, "Salary April", "5000.00", "6000.00", booking_date=date(2026, 4, 1)),
+                        make_transaction(2, "Debit card payment Migros Basel", "-120.00", "5880.00", booking_date=date(2026, 4, 2)),
+                        make_transaction(3, "Transfer to savings account", "-500.00", "5380.00", booking_date=date(2026, 4, 3)),
+                        make_transaction(4, "Swisscard credit card bill payment", "-900.00", "4480.00", booking_date=date(2026, 4, 4)),
+                        make_transaction(5, "Interactive Brokers transfer", "-800.00", "3680.00", booking_date=date(2026, 4, 5)),
+                        make_transaction(6, "Account fee monthly package", "-5.00", "3675.00", booking_date=date(2026, 4, 6)),
+                        make_transaction(7, "Finanzverwaltung Basel", "-200.00", "3475.00", booking_date=date(2026, 4, 7)),
+                        make_transaction(
+                            8,
+                            "ATM Withdrawal Basel",
+                            "-100.00",
+                            "3375.00",
+                            booking_date=date(2026, 4, 8),
+                            row_type="cash_withdrawal",
+                        ),
+                        make_transaction(9, "Refund Zalando", "50.00", "3425.00", booking_date=date(2026, 4, 9)),
+                    ),
+                    period_from=date(2026, 4, 1),
+                    period_until=date(2026, 4, 30),
+                ),
+                (
+                    make_assignment(make_transaction(1, "Salary April", "5000.00", "6000.00", booking_date=date(2026, 4, 1)), canonical_merchant="Employer AG", payment_type="bank_transfer", transaction_key="apr-salary", category="Income", subcategory="Salary"),
+                    make_assignment(make_transaction(2, "Debit card payment Migros Basel", "-120.00", "5880.00", booking_date=date(2026, 4, 2)), canonical_merchant="Migros", payment_type="card", transaction_key="apr-groceries", category="Groceries"),
+                    make_assignment(make_transaction(3, "Transfer to savings account", "-500.00", "5380.00", booking_date=date(2026, 4, 3)), canonical_merchant="Savings Account", payment_type="transfer", transaction_key="apr-transfer", category="Transfers", subcategory="Internal Transfer"),
+                    make_assignment(make_transaction(4, "Swisscard credit card bill payment", "-900.00", "4480.00", booking_date=date(2026, 4, 4)), canonical_merchant="Swisscard", payment_type="transfer", transaction_key="apr-card-bill", category="Transfers", subcategory="Card Payment"),
+                    make_assignment(make_transaction(5, "Interactive Brokers transfer", "-800.00", "3680.00", booking_date=date(2026, 4, 5)), canonical_merchant="Interactive Brokers", payment_type="bank_transfer", transaction_key="apr-investment", category="Investments"),
+                    make_assignment(make_transaction(6, "Account fee monthly package", "-5.00", "3675.00", booking_date=date(2026, 4, 6)), canonical_merchant="UBS", payment_type="fee", transaction_key="apr-fee", category="Fees"),
+                    make_assignment(make_transaction(7, "Finanzverwaltung Basel", "-200.00", "3475.00", booking_date=date(2026, 4, 7)), canonical_merchant="Finanzverwaltung", payment_type="bank_transfer", transaction_key="apr-tax", category="Taxes"),
+                    make_assignment(make_transaction(8, "ATM Withdrawal Basel", "-100.00", "3375.00", booking_date=date(2026, 4, 8), row_type="cash_withdrawal"), canonical_merchant="Cash Withdrawal", payment_type="cash", transaction_key="apr-cash", category="Cash"),
+                    make_assignment(make_transaction(9, "Refund Zalando", "50.00", "3425.00", booking_date=date(2026, 4, 9)), canonical_merchant="Zalando", payment_type="card", transaction_key="apr-refund", category="Shopping"),
+                ),
+            )
+            may_salary = make_transaction(1, "Salary May", "4800.00", "8200.00", booking_date=date(2026, 5, 1))
+            may_rent = make_transaction(2, "Rent May", "-1500.00", "6700.00", booking_date=date(2026, 5, 2))
+            may_dining = make_transaction(3, "PAUL Saint Louis", "-60.00", "6640.00", booking_date=date(2026, 5, 3))
+            may = with_categorization(
+                make_result(
+                    batch_date="20260531",
+                    transactions=(may_salary, may_rent, may_dining),
+                    period_from=date(2026, 5, 1),
+                    period_until=date(2026, 5, 31),
+                ),
+                (
+                    make_assignment(may_salary, canonical_merchant="Employer AG", payment_type="bank_transfer", transaction_key="may-salary", category="Income", subcategory="Salary"),
+                    make_assignment(may_rent, canonical_merchant="Landlord", payment_type="bank_transfer", transaction_key="may-rent", category="Housing"),
+                    make_assignment(may_dining, canonical_merchant="PAUL Saint Louis", payment_type="card", transaction_key="may-dining", category="Dining"),
+                ),
+            )
+
+            persist_historical_ledger(april, tmpdir)
+            persist_historical_ledger(may, tmpdir)
+
+            summaries = list_monthly_account_summaries(tmpdir, account_id=1)
+            summary_by_month = {item["month"]: item for item in summaries}
+
+            april_summary = summary_by_month["2026-04"]
+            self.assertEqual("5000.00", april_summary["total_income"])
+            self.assertEqual("120.00", april_summary["total_expense"])
+            self.assertEqual("500.00", april_summary["total_transfers"])
+            self.assertEqual("900.00", april_summary["total_credit_card_payments"])
+            self.assertEqual("800.00", april_summary["total_investments"])
+            self.assertEqual("5.00", april_summary["total_fees"])
+            self.assertEqual("200.00", april_summary["total_taxes"])
+            self.assertEqual("100.00", april_summary["total_cash_withdrawals"])
+            self.assertEqual("50.00", april_summary["total_refunds"])
+            self.assertEqual("4725.00", april_summary["net_operating_cashflow"])
+            self.assertEqual("Groceries", april_summary["top_categories"][0]["category"])
+            self.assertEqual("120.00", april_summary["top_categories"][0]["amount"])
+
+            may_summary = summary_by_month["2026-05"]
+            self.assertEqual("4800.00", may_summary["total_income"])
+            self.assertEqual("1560.00", may_summary["total_expense"])
+            self.assertEqual("0.00", may_summary["total_transfers"])
+            self.assertEqual("0.00", may_summary["total_credit_card_payments"])
+            self.assertEqual("3240.00", may_summary["net_operating_cashflow"])
+
+    def test_financial_semantics_refresh_keeps_immutable_and_categorization_fields_unchanged(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            transaction = make_transaction(
+                1,
+                "Debit card payment Migros Basel",
+                "-42.00",
+                "958.00",
+                booking_date=date(2026, 6, 30),
+            )
+            result = with_categorization(
+                make_result(
+                    batch_date="20260630",
+                    transactions=(transaction,),
+                    period_from=date(2026, 6, 1),
+                    period_until=date(2026, 6, 30),
+                ),
+                (
+                    make_assignment(
+                        transaction,
+                        canonical_merchant="Migros",
+                        payment_type="card",
+                        transaction_key="integrity-check",
+                        category="Groceries",
+                    ),
+                ),
+            )
+
+            persist_historical_ledger(result, tmpdir)
+
+            connection = sqlite3.connect(tmpdir / "categorization.sqlite3")
+            connection.row_factory = sqlite3.Row
+            try:
+                historical_row = connection.execute(
+                    """
+                    SELECT signed_amount, running_balance, row_type, reconciliation_status, reconciliation_difference,
+                           category, subcategory, canonical_merchant, payment_type
+                    FROM historical_transactions
+                    """
+                ).fetchone()
+                semantics_row = connection.execute(
+                    """
+                    SELECT financial_role, planning_role, semantic_source, semantic_reason
+                    FROM transaction_financial_semantics
+                    """
+                ).fetchone()
+            finally:
+                connection.close()
+
+            self.assertEqual("-42.00", historical_row["signed_amount"])
+            self.assertEqual("958.00", historical_row["running_balance"])
+            self.assertEqual("other", historical_row["row_type"])
+            self.assertEqual("matched", historical_row["reconciliation_status"])
+            self.assertEqual("0.00", historical_row["reconciliation_difference"])
+            self.assertEqual("Groceries", historical_row["category"])
+            self.assertEqual("Migros", historical_row["canonical_merchant"])
+            self.assertEqual("card", historical_row["payment_type"])
+            self.assertEqual("expense", semantics_row["financial_role"])
+            self.assertTrue(semantics_row["semantic_reason"])
 
     def test_duplicate_detection_preserves_existing_historical_categorization_fields(self) -> None:
         with repo_scratch_dir() as tmpdir:

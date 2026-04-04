@@ -553,3 +553,88 @@ class HistoricalImportResult:
             f"  Looks like continuation: {overlap.looks_like_continuation}",
             f"  Possible gap: {overlap.possible_gap}",
         ]
+
+
+@dataclass(frozen=True)
+class FinancialSemanticsRecord:
+    historical_transaction_id: int
+    account_id: int
+    source_row_number: int
+    booking_date: date | None
+    value_date: date | None
+    trade_date: date | None
+    raw_description: str
+    signed_amount: Decimal
+    category: str | None
+    subcategory: str | None
+    canonical_merchant: str | None
+    payment_type: str | None
+    financial_role: str
+    planning_role: str
+    semantic_source: str
+    semantic_reason: str
+    semantic_detail: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "historical_transaction_id": self.historical_transaction_id,
+            "account_id": self.account_id,
+            "source_row_number": self.source_row_number,
+            "booking_date": self.booking_date.isoformat() if self.booking_date else None,
+            "value_date": self.value_date.isoformat() if self.value_date else None,
+            "trade_date": self.trade_date.isoformat() if self.trade_date else None,
+            "raw_description": self.raw_description,
+            "signed_amount": f"{self.signed_amount:.2f}",
+            "category": self.category,
+            "subcategory": self.subcategory,
+            "canonical_merchant": self.canonical_merchant,
+            "payment_type": self.payment_type,
+            "financial_role": self.financial_role,
+            "planning_role": self.planning_role,
+            "semantic_source": self.semantic_source,
+            "semantic_reason": self.semantic_reason,
+            "semantic_detail": self.semantic_detail,
+        }
+
+
+@dataclass(frozen=True)
+class MonthlyAccountSummary:
+    month: str
+    account_id: int
+    account_display: str
+    currency: str | None
+    total_income: Decimal
+    total_expense: Decimal
+    total_transfers: Decimal
+    total_credit_card_payments: Decimal
+    total_investments: Decimal
+    total_fees: Decimal
+    total_taxes: Decimal
+    total_cash_withdrawals: Decimal
+    total_refunds: Decimal
+    net_operating_cashflow: Decimal
+    transaction_count: int
+    top_categories: tuple[tuple[str, Decimal], ...] = ()
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "month": self.month,
+            "account_id": self.account_id,
+            "account_display": self.account_display,
+            "currency": self.currency,
+            "total_income": f"{self.total_income:.2f}",
+            "total_expense": f"{self.total_expense:.2f}",
+            "total_transfers": f"{self.total_transfers:.2f}",
+            "total_credit_card_payments": f"{self.total_credit_card_payments:.2f}",
+            "total_investments": f"{self.total_investments:.2f}",
+            "total_fees": f"{self.total_fees:.2f}",
+            "total_taxes": f"{self.total_taxes:.2f}",
+            "total_cash_withdrawals": f"{self.total_cash_withdrawals:.2f}",
+            "total_refunds": f"{self.total_refunds:.2f}",
+            "net_operating_cashflow": f"{self.net_operating_cashflow:.2f}",
+            "transaction_count": self.transaction_count,
+            "top_categories": [
+                {"category": category, "amount": f"{amount:.2f}"}
+                for category, amount in self.top_categories
+            ],
+        }

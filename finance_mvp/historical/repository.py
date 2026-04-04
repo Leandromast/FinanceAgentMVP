@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from finance_mvp.domain.models import HistoricalAccount
+from finance_mvp.domain.models import FinancialSemanticsRecord, HistoricalAccount, MonthlyAccountSummary
 
 
 class HistoricalLedgerRepository:
@@ -145,6 +145,43 @@ class HistoricalLedgerRepository:
                     FOREIGN KEY(duplicate_historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id),
                     FOREIGN KEY(repaired_batch_id) REFERENCES import_batches(import_batch_id)
                 );
+
+                CREATE TABLE IF NOT EXISTS transaction_financial_semantics (
+                    historical_transaction_id INTEGER PRIMARY KEY,
+                    account_id INTEGER NOT NULL,
+                    financial_role TEXT NOT NULL,
+                    planning_role TEXT NOT NULL,
+                    semantic_source TEXT NOT NULL,
+                    semantic_reason TEXT NOT NULL,
+                    semantic_detail TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS monthly_account_summary (
+                    monthly_account_summary_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    month TEXT NOT NULL,
+                    currency TEXT,
+                    total_income TEXT NOT NULL,
+                    total_expense TEXT NOT NULL,
+                    total_transfers TEXT NOT NULL,
+                    total_credit_card_payments TEXT NOT NULL,
+                    total_investments TEXT NOT NULL,
+                    total_fees TEXT NOT NULL,
+                    total_taxes TEXT NOT NULL,
+                    total_cash_withdrawals TEXT NOT NULL,
+                    total_refunds TEXT NOT NULL DEFAULT '0.00',
+                    net_operating_cashflow TEXT NOT NULL,
+                    transaction_count INTEGER NOT NULL DEFAULT 0,
+                    top_categories_json TEXT NOT NULL DEFAULT '[]',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(account_id, month),
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id) ON DELETE CASCADE
+                );
                 """
             )
             self._ensure_column(
@@ -195,6 +232,18 @@ class HistoricalLedgerRepository:
                 WHERE account_key = ?
                 """,
                 (account_key,),
+            ).fetchone()
+        return self._account_from_row(row)
+
+    def fetch_account_by_id(self, account_id: int) -> HistoricalAccount | None:
+        with self.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT account_id, account_key, identity_source, iban, account_number, account_owner_marker, currency
+                FROM accounts
+                WHERE account_id = ?
+                """,
+                (account_id,),
             ).fetchone()
         return self._account_from_row(row)
 
@@ -416,6 +465,47 @@ class HistoricalLedgerRepository:
             rows = connection.execute(query, tuple(params)).fetchall()
         return tuple(rows)
 
+    def list_transaction_financial_semantics(
+        self,
+        account_id: int,
+    ) -> tuple[sqlite3.Row, ...]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM transaction_financial_semantics
+                WHERE account_id = ?
+                ORDER BY historical_transaction_id
+                """,
+                (account_id,),
+            ).fetchall()
+        return tuple(rows)
+
+    def list_monthly_account_summaries(
+        self,
+        *,
+        account_id: int | None = None,
+    ) -> tuple[sqlite3.Row, ...]:
+        query = """
+            SELECT
+                m.*,
+                a.account_key,
+                a.identity_source,
+                a.iban,
+                a.account_number,
+                a.account_owner_marker
+            FROM monthly_account_summary m
+            JOIN accounts a ON a.account_id = m.account_id
+        """
+        params: list[object] = []
+        if account_id is not None:
+            query += " WHERE m.account_id = ?"
+            params.append(account_id)
+        query += " ORDER BY m.month DESC, m.account_id"
+        with self.connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return tuple(rows)
+
     def list_transaction_repairs(
         self,
         *,
@@ -612,6 +702,95 @@ class HistoricalLedgerRepository:
         if row is None:
             raise RuntimeError("Failed to persist historical transaction.")
         return int(row["historical_transaction_id"])
+
+    def upsert_transaction_semantics(
+        self,
+        semantics: FinancialSemanticsRecord,
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO transaction_financial_semantics (
+                    historical_transaction_id,
+                    account_id,
+                    financial_role,
+                    planning_role,
+                    semantic_source,
+                    semantic_reason,
+                    semantic_detail
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(historical_transaction_id) DO UPDATE SET
+                    account_id = excluded.account_id,
+                    financial_role = excluded.financial_role,
+                    planning_role = excluded.planning_role,
+                    semantic_source = excluded.semantic_source,
+                    semantic_reason = excluded.semantic_reason,
+                    semantic_detail = excluded.semantic_detail,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    semantics.historical_transaction_id,
+                    semantics.account_id,
+                    semantics.financial_role,
+                    semantics.planning_role,
+                    semantics.semantic_source,
+                    semantics.semantic_reason,
+                    semantics.semantic_detail,
+                ),
+            )
+
+    def replace_monthly_account_summaries(
+        self,
+        *,
+        account_id: int,
+        summaries: tuple[MonthlyAccountSummary, ...],
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute("DELETE FROM monthly_account_summary WHERE account_id = ?", (account_id,))
+            for summary in summaries:
+                connection.execute(
+                    """
+                    INSERT INTO monthly_account_summary (
+                        account_id,
+                        month,
+                        currency,
+                        total_income,
+                        total_expense,
+                        total_transfers,
+                        total_credit_card_payments,
+                        total_investments,
+                        total_fees,
+                        total_taxes,
+                        total_cash_withdrawals,
+                        total_refunds,
+                        net_operating_cashflow,
+                        transaction_count,
+                        top_categories_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        summary.account_id,
+                        summary.month,
+                        summary.currency,
+                        f"{summary.total_income:.2f}",
+                        f"{summary.total_expense:.2f}",
+                        f"{summary.total_transfers:.2f}",
+                        f"{summary.total_credit_card_payments:.2f}",
+                        f"{summary.total_investments:.2f}",
+                        f"{summary.total_fees:.2f}",
+                        f"{summary.total_taxes:.2f}",
+                        f"{summary.total_cash_withdrawals:.2f}",
+                        f"{summary.total_refunds:.2f}",
+                        f"{summary.net_operating_cashflow:.2f}",
+                        summary.transaction_count,
+                        json.dumps(
+                            [
+                                {"category": category, "amount": f"{amount:.2f}"}
+                                for category, amount in summary.top_categories
+                            ]
+                        ),
+                    ),
+                )
 
     def upsert_fingerprint(
         self,

@@ -7,12 +7,15 @@ from datetime import date
 from pathlib import Path
 
 from finance_mvp.domain.models import (
+    FinancialSemanticsRecord,
     HistoricalAccount,
     HistoricalImportResult,
     ImportOverlapSummary,
+    MonthlyAccountSummary,
     ProcessingResult,
 )
 from finance_mvp.historical.repository import HistoricalLedgerRepository
+from finance_mvp.historical.semantics import classify_historical_transaction, summarize_monthly_account
 
 LEGACY_FINGERPRINT_VERSION = "v1"
 STABLE_FINGERPRINT_VERSION = "v2"
@@ -181,6 +184,7 @@ def persist_historical_ledger(result: ProcessingResult, bank_root: Path) -> Hist
         overlap_status=overlap.overlap_type,
         overlap_summary=overlap.to_dict(),
     )
+    _refresh_account_financial_views(repository, account)
     return HistoricalImportResult(
         account=account,
         batch_id=batch_id,
@@ -222,6 +226,78 @@ def list_import_history(bank_root: Path) -> tuple[dict[str, object], ...]:
             }
         )
     return tuple(history)
+
+
+def list_monthly_account_summaries(
+    bank_root: Path,
+    *,
+    account_id: int | None = None,
+) -> tuple[dict[str, object], ...]:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    rows = repository.list_monthly_account_summaries(account_id=account_id)
+    summaries: list[dict[str, object]] = []
+    for row in rows:
+        account_display = row["iban"] or row["account_number"] or row["account_owner_marker"] or row["account_key"]
+        summaries.append(
+            {
+                "month": row["month"],
+                "account_id": int(row["account_id"]),
+                "account_display": account_display,
+                "currency": row["currency"],
+                "total_income": row["total_income"],
+                "total_expense": row["total_expense"],
+                "total_transfers": row["total_transfers"],
+                "total_credit_card_payments": row["total_credit_card_payments"],
+                "total_investments": row["total_investments"],
+                "total_fees": row["total_fees"],
+                "total_taxes": row["total_taxes"],
+                "total_cash_withdrawals": row["total_cash_withdrawals"],
+                "total_refunds": row["total_refunds"],
+                "net_operating_cashflow": row["net_operating_cashflow"],
+                "transaction_count": int(row["transaction_count"] or 0),
+                "top_categories": json.loads(row["top_categories_json"] or "[]"),
+            }
+        )
+    return tuple(summaries)
+
+
+def list_financial_semantics(
+    bank_root: Path,
+    *,
+    account_id: int,
+) -> tuple[dict[str, object], ...]:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    semantics_rows = {
+        int(item["historical_transaction_id"]): item
+        for item in repository.list_transaction_financial_semantics(account_id)
+    }
+    history_rows = repository.list_account_historical_transactions(account_id, active_only=True)
+    payload: list[dict[str, object]] = []
+    for row in history_rows:
+        semantics = semantics_rows.get(int(row["historical_transaction_id"]))
+        if semantics is None:
+            continue
+        payload.append(
+            {
+                "historical_transaction_id": int(row["historical_transaction_id"]),
+                "source_row_number": int(row["source_row_number"]),
+                "booking_date": row["booking_date"],
+                "value_date": row["value_date"],
+                "trade_date": row["trade_date"],
+                "raw_description": row["raw_description"],
+                "signed_amount": row["signed_amount"],
+                "category": row["category"],
+                "subcategory": row["subcategory"],
+                "canonical_merchant": row["canonical_merchant"],
+                "payment_type": row["payment_type"],
+                "financial_role": semantics["financial_role"],
+                "planning_role": semantics["planning_role"],
+                "semantic_source": semantics["semantic_source"],
+                "semantic_reason": semantics["semantic_reason"],
+                "semantic_detail": semantics["semantic_detail"],
+            }
+        )
+    return tuple(payload)
 
 
 def build_transaction_fingerprint(
@@ -274,6 +350,23 @@ def _resolve_account(repository: HistoricalLedgerRepository, result: ProcessingR
         account_owner_marker=None,
         currency=result.metadata.currency,
     )
+
+
+def _refresh_account_financial_views(
+    repository: HistoricalLedgerRepository,
+    account: HistoricalAccount,
+) -> tuple[tuple[FinancialSemanticsRecord, ...], tuple[MonthlyAccountSummary, ...]]:
+    rows = repository.list_account_historical_transactions(account.account_id, active_only=True)
+    semantics_records = tuple(classify_historical_transaction(account.account_id, row) for row in rows)
+    for semantics in semantics_records:
+        repository.upsert_transaction_semantics(semantics)
+    summaries = summarize_monthly_account(
+        account,
+        rows,
+        {item.historical_transaction_id: item for item in semantics_records},
+    )
+    repository.replace_monthly_account_summaries(account_id=account.account_id, summaries=summaries)
+    return semantics_records, summaries
 
 
 def _analyze_overlap(result: ProcessingResult, prior_batches) -> ImportOverlapSummary:

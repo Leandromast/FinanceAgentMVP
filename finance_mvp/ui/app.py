@@ -15,6 +15,7 @@ from finance_mvp.categorization.repository import CategorizationRepository
 from finance_mvp.categorization.rule_engine import match_rule
 from finance_mvp.categorization.web_enrichment import build_default_web_enricher
 from finance_mvp.historical.service import list_import_history
+from finance_mvp.historical.service import list_monthly_account_summaries
 from finance_mvp.categorization.services import (
     apply_category_to_similar_transactions,
     create_rule_from_manual_correction,
@@ -154,6 +155,7 @@ class FinanceApp:
         self._reload_batch_discovery(select_latest=True)
         self._refresh_batch_details()
         self._refresh_import_history()
+        self._refresh_monthly_summary()
         self._refresh_enrichment_diagnostics_summary()
 
     def _bind_rule_preview_updates(self) -> None:
@@ -193,6 +195,7 @@ class FinanceApp:
         self.comparison_text = self._build_text_tab(notebook, "CSV/PDF Comparison")
         self.batch_diagnostics_text = self._build_text_tab(notebook, "Batch Diagnostics")
         self.import_history_text = self._build_text_tab(notebook, "Import History")
+        self.monthly_summary_text = self._build_text_tab(notebook, "Monthly Summary")
         self._build_categorization_tab(notebook)
         self._build_merchant_mapping_tab(notebook)
         self._build_rules_tab(notebook)
@@ -661,6 +664,32 @@ class FinanceApp:
                 ]
             )
         self._set_text(self.import_history_text, "\n".join(lines).rstrip())
+
+    def _refresh_monthly_summary(self) -> None:
+        if not hasattr(self, "monthly_summary_text"):
+            return
+        if self.current_result is None or self.current_result.historical_import_result is None:
+            summaries = list_monthly_account_summaries(self.bank_root)
+        else:
+            summaries = list_monthly_account_summaries(
+                self.bank_root,
+                account_id=self.current_result.historical_import_result.account.account_id,
+            )
+        if not summaries:
+            self._set_text(self.monthly_summary_text, "No monthly summaries available yet.")
+            return
+        lines: list[str] = []
+        for item in summaries:
+            lines.extend(
+                [
+                    f"{item['month']} | Account {item['account_display']}",
+                    f"  Income: {item['total_income']} | Expense: {item['total_expense']} | Transfers: {item['total_transfers']}",
+                    f"  Card payments: {item['total_credit_card_payments']} | Investments: {item['total_investments']} | Fees: {item['total_fees']}",
+                    f"  Taxes: {item['total_taxes']} | Cash withdrawals: {item['total_cash_withdrawals']} | Net: {item['net_operating_cashflow']}",
+                    "",
+                ]
+            )
+        self._set_text(self.monthly_summary_text, "\n".join(lines).rstrip())
 
     def _run_selected_batch(self) -> None:
         batch = self.batch_lookup.get(self.selected_batch.get())
@@ -1223,6 +1252,7 @@ class FinanceApp:
         self._set_text(self.summary_text, "\n".join(summary_lines))
         self._set_text(self.comparison_text, json.dumps(self.current_result.document_comparison.to_dict(), indent=2))
         self._refresh_import_history()
+        self._refresh_monthly_summary()
         self._refresh_category_choices()
         self._populate_categorization()
         self._populate_merchant_mappings()

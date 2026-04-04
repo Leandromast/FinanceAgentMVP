@@ -34,6 +34,9 @@ class ServiceIntegrationTests(unittest.TestCase):
             self.assertTrue((bank_root / "output" / "20260403" / "merchant_aliases_export.json").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "historical_import_report.json").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "import_overlap_report.json").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "financial_semantics_report.json").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "monthly_summary.json").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "monthly_category_summary.csv").exists())
             self.assertIsNotNone(result.historical_import_result)
 
     def test_process_batch_can_run_live_web_enrichment_when_explicitly_enabled(self) -> None:

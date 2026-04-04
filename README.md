@@ -2,7 +2,7 @@
 
 Local-first personal finance application that treats reconciliation as the source of truth and applies categorization only after statement integrity has been validated.
 
-## Phase 1 vs Phase 2 vs Phase 3
+## Phase 1 vs Phase 2 vs Phase 3.5
 
 Phase 1 is responsible for statement math:
 
@@ -49,6 +49,20 @@ Phase 3 does not yet include:
 - budgeting
 - 12-month planning
 
+Phase 3.5 adds financial semantics and monthly ledger summaries:
+
+- classifies persisted historical transactions with additive `financial_role` and `planning_role` fields
+- keeps semantic traceability through `semantic_source`, `semantic_reason`, and `semantic_detail`
+- aggregates monthly history by financial meaning, not only by category
+- keeps transfers, card settlements, investments, fees, taxes, refunds, and cash withdrawals separate from normal spending
+- adds a read-only Monthly Summary view and export files for semantic and monthly validation
+
+Phase 3.5 still does not include:
+
+- full forecast
+- full budget engine
+- full multi-card cash flow modeling
+
 ## Features
 
 - Detects valid statement import batches under `bank/`
@@ -61,6 +75,7 @@ Phase 3 does not yet include:
 - Stores categorization state and historical ledger state in `bank/categorization.sqlite3`
 - Provides separate review views for reconciliation and categorization
 - Provides a minimal read-only Import History view
+- Provides a minimal read-only Monthly Summary view
 - Generates:
   - `bank/output/YYYYMMDD/normalized_transactions.csv`
   - `bank/output/YYYYMMDD/reconciliation_report.json`
@@ -72,6 +87,9 @@ Phase 3 does not yet include:
   - `bank/output/YYYYMMDD/merchant_aliases_export.json`
   - `bank/output/YYYYMMDD/historical_import_report.json`
   - `bank/output/YYYYMMDD/import_overlap_report.json`
+  - `bank/output/YYYYMMDD/financial_semantics_report.json`
+  - `bank/output/YYYYMMDD/monthly_summary.json`
+  - `bank/output/YYYYMMDD/monthly_category_summary.csv`
 
 ## Categorization model
 
@@ -115,6 +133,62 @@ Source detail is human-readable and explains why a transaction landed in its cat
 
 Initial categories are Switzerland-first and include `Income`, `Housing`, `Utilities`, `Insurance`, `Transport`, `Groceries`, `Dining`, `Health`, `Shopping`, `Cash`, `Taxes`, `Transfers`, `Investments`, `Fees`, and `Other`.
 
+## Financial semantics
+
+Category and subcategory answer "what kind of merchant or spending bucket is this?"
+
+Financial semantics answer "what does this movement mean in cash-flow terms?"
+
+The historical ledger now stores additive semantic fields for each active historical transaction:
+
+- `financial_role`
+- `planning_role`
+- `semantic_source`
+- `semantic_reason`
+- `semantic_detail`
+
+Supported `financial_role` values include:
+
+- `income`
+- `expense`
+- `transfer`
+- `credit_card_payment`
+- `investment`
+- `fee`
+- `tax`
+- `refund`
+- `cash_withdrawal`
+- `unknown`
+
+Supported `planning_role` values include:
+
+- `fixed_recurring`
+- `variable_recurring`
+- `discretionary`
+- `settlement`
+- `non_operational`
+- `ignore_for_budget`
+- `unknown`
+
+These fields are additive only. They do not overwrite or recalculate:
+
+- `signed_amount`
+- `running_balance`
+- `row_type`
+- `reconciliation_status`
+- `reconciliation_difference`
+- category assignments
+- categorization precedence
+
+The semantic layer is deterministic and local-first. It uses persisted historical transaction data such as category, subcategory, canonical merchant, payment type, amount, row type, and raw description to classify financial meaning with an explainable reason string.
+
+This is important because monthly summaries should not treat:
+
+- transfers as regular spending
+- credit card bill settlements as groceries or dining
+- investment funding as operating cash flow
+- fees and taxes as ordinary merchant expenses
+
 ## Desktop UI
 
 The reconciliation review remains unchanged as the integrity screen.
@@ -157,6 +231,19 @@ The Import History tab is intentionally minimal and shows:
 - duplicate rows skipped
 - overlap status
 
+The Monthly Summary tab is also intentionally minimal and shows:
+
+- month
+- income
+- expense
+- transfers
+- card payments
+- investments
+- fees
+- taxes
+- cash withdrawals
+- net operating cashflow
+
 Web enrichment visibility is explicit in the categorization view:
 
 - `not_attempted` means no live enrichment lookup was run, usually because the user did not trigger it, the app stayed offline, or the transaction already had a stronger source
@@ -191,6 +278,8 @@ Current tables:
 - `historical_transactions`
 - `transaction_fingerprints`
 - `batch_transaction_links`
+- `transaction_financial_semantics`
+- `monthly_account_summary`
 
 This database survives application restarts and is used both for categorization learning and for historical ledger persistence without changing reconciliation outputs.
 
@@ -247,6 +336,33 @@ Overlap detection summarizes whether a new batch appears to be:
 - a possible gap in history
 
 The overlap summary is written to `bank/output/YYYYMMDD/import_overlap_report.json`, and the full batch import result is written to `bank/output/YYYYMMDD/historical_import_report.json`.
+
+## Monthly ledger summaries
+
+Monthly summaries are generated from the persisted historical ledger after reconciliation and categorization have already completed.
+
+They aggregate by month and account using `financial_role`, not only category, and currently track:
+
+- total income
+- total expense
+- total transfers
+- total credit card payments
+- total investments
+- total fees
+- total taxes
+- total cash withdrawals
+- total refunds
+- net operating cashflow
+- top expense categories per month
+
+Net operating cashflow currently uses:
+
+- income plus refunds
+- minus expenses
+- minus fees
+- minus taxes
+
+It intentionally excludes transfers, credit card settlements, investments, and cash withdrawals from operating totals so those movements remain visible but do not distort the operating view.
 
 ## Run
 

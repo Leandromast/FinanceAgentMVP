@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 from finance_mvp.domain.models import AuditSummary, ProcessingResult
+from finance_mvp.historical.service import list_financial_semantics, list_monthly_account_summaries
 
 
 def write_processing_outputs(result: ProcessingResult) -> None:
@@ -20,6 +21,9 @@ def write_processing_outputs(result: ProcessingResult) -> None:
     _write_merchant_aliases_export(output_dir / "merchant_aliases_export.json", result)
     _write_historical_import_report(output_dir / "historical_import_report.json", result)
     _write_import_overlap_report(output_dir / "import_overlap_report.json", result)
+    _write_financial_semantics_report(output_dir / "financial_semantics_report.json", result)
+    _write_monthly_summary(output_dir / "monthly_summary.json", result)
+    _write_monthly_category_summary(output_dir / "monthly_category_summary.csv", result)
 
 
 def _write_normalized_transactions(path: Path, result: ProcessingResult) -> None:
@@ -158,3 +162,56 @@ def _write_import_overlap_report(path: Path, result: ProcessingResult) -> None:
     payload["account"] = historical_result.account.display_name
     payload["processing_status"] = historical_result.processing_status
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _write_financial_semantics_report(path: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        path.write_text("{}", encoding="utf-8")
+        return
+    bank_root = result.output_directory.parent.parent
+    rows = list_financial_semantics(bank_root, account_id=historical_result.account.account_id)
+    role_counts: dict[str, int] = {}
+    for row in rows:
+        role = str(row["financial_role"])
+        role_counts[role] = role_counts.get(role, 0) + 1
+    payload = {
+        "account": historical_result.account.display_name,
+        "account_id": historical_result.account.account_id,
+        "row_count": len(rows),
+        "financial_role_counts": role_counts,
+        "rows": list(rows),
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+
+def _write_monthly_summary(path: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        path.write_text("[]", encoding="utf-8")
+        return
+    bank_root = result.output_directory.parent.parent
+    summaries = list_monthly_account_summaries(bank_root, account_id=historical_result.account.account_id)
+    path.write_text(json.dumps(list(summaries), indent=2), encoding="utf-8")
+
+
+def _write_monthly_category_summary(path: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        path.write_text("", encoding="utf-8")
+        return
+    bank_root = result.output_directory.parent.parent
+    summaries = list_monthly_account_summaries(bank_root, account_id=historical_result.account.account_id)
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["month", "account", "category", "amount"])
+        writer.writeheader()
+        for summary in summaries:
+            for item in summary["top_categories"]:
+                writer.writerow(
+                    {
+                        "month": summary["month"],
+                        "account": summary["account_display"],
+                        "category": item["category"],
+                        "amount": item["amount"],
+                    }
+                )
