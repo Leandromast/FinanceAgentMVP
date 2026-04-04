@@ -1,0 +1,13 @@
+﻿Account number:;0234 00158124.40;
+IBAN:;CH73 0023 4234 1581 2440 K;
+From:;2026-04-01;
+Until:;2026-04-02;
+Opening balance:;20461.64;
+Closing balance:;18797.74;
+Valued in:;CHF;
+Numbers of transactions in this period:;3;
+
+Trade date;Trade time;Booking date;Value date;Currency;Debit;Credit;Individual amount;Balance;Transaction no.;Description1;Description2;Description3;Footnotes;
+2026-04-02;;2026-04-02;2026-04-02;CHF;-372.15;;;18797.74;9934592LK9379782;"Banca Migros SA;Seidengasse 12; 8001 Zurigo; CH";"OPUS; Standing order";"Reference no. QRR: 81 53290 00045 17845 10617 89802; Account no. IBAN: CH16 3013 2000 0668 2114 2; Costs: Standing order domestic; Transaction no. 9934592LK9379782";;
+2026-04-02;18:09:42;2026-04-06;2026-04-02;CHF;-110.00;;;19169.89;9930594BN7923001;"EINKAUFSZENTRUM GORENMAT;T";"20692024-0 09/28; ATM Withdrawal";"Costs: Cash withdrawal at a non-UBS ATM or Postomat in Switzerland; Transaction no. 9930594BN7923001";;
+2026-04-01;;2026-04-01;2026-04-01;CHF;-1181.75;;;19279.89;0734091DJ3881979;"CONCORDIA Schweizerische Kranken- und Unfallversicherung;Bundesplatz 15; 6002 Luzern; CH";"E-BILL; PayNet Order";"Reference no. QRR: 10 06047 81056 20001 53527 90003; Reason for payment: QRR; Account no. IBAN: CH49 3000 0001 6000 1574 4; Costs: E-Banking domestic; Transaction no. 0734091DJ3881979";;

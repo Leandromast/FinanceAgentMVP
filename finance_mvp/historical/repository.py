@@ -1,0 +1,667 @@
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+from finance_mvp.domain.models import HistoricalAccount
+
+
+class HistoricalLedgerRepository:
+    def __init__(self, database_path: Path) -> None:
+        self.database_path = database_path
+        self.database_path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.database_path)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        return connection
+
+    @contextmanager
+    def connection(self):
+        connection = self._connect()
+        try:
+            yield connection
+            connection.commit()
+        finally:
+            connection.close()
+
+    def _initialize(self) -> None:
+        with self.connection() as connection:
+            connection.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS accounts (
+                    account_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_key TEXT NOT NULL UNIQUE,
+                    identity_source TEXT NOT NULL,
+                    iban TEXT,
+                    account_number TEXT,
+                    account_owner_marker TEXT,
+                    currency TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+
+                CREATE TABLE IF NOT EXISTS import_batches (
+                    import_batch_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    batch_date TEXT NOT NULL,
+                    csv_path TEXT NOT NULL,
+                    pdf_path TEXT NOT NULL,
+                    period_start TEXT,
+                    period_end TEXT,
+                    account_id INTEGER NOT NULL,
+                    imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    processing_status TEXT NOT NULL DEFAULT 'pending',
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    inserted_transaction_count INTEGER NOT NULL DEFAULT 0,
+                    duplicate_transaction_count INTEGER NOT NULL DEFAULT 0,
+                    overlap_warning INTEGER NOT NULL DEFAULT 0,
+                    overlap_status TEXT NOT NULL DEFAULT 'not_checked',
+                    overlap_summary_json TEXT NOT NULL DEFAULT '{}',
+                    UNIQUE(batch_date, csv_path, pdf_path),
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS historical_transactions (
+                    historical_transaction_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    first_seen_batch_id INTEGER NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    categorization_transaction_key TEXT,
+                    source_row_number INTEGER NOT NULL,
+                    transaction_number TEXT,
+                    booking_date TEXT,
+                    value_date TEXT,
+                    trade_date TEXT,
+                    raw_description TEXT NOT NULL,
+                    counterparty_guess TEXT NOT NULL DEFAULT '',
+                    debit TEXT NOT NULL,
+                    credit TEXT NOT NULL,
+                    signed_amount TEXT NOT NULL,
+                    running_balance TEXT,
+                    row_type TEXT NOT NULL,
+                    reconciliation_status TEXT NOT NULL,
+                    reconciliation_difference TEXT,
+                    excluded_from_analytics INTEGER NOT NULL DEFAULT 0,
+                    canonical_merchant TEXT,
+                    payment_type TEXT,
+                    category TEXT,
+                    subcategory TEXT,
+                    category_confidence TEXT,
+                    category_source TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(account_id, fingerprint),
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(first_seen_batch_id) REFERENCES import_batches(import_batch_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS transaction_fingerprints (
+                    fingerprint_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    historical_transaction_id INTEGER NOT NULL,
+                    fingerprint_version TEXT NOT NULL DEFAULT 'v1',
+                    duplicate_reason TEXT NOT NULL DEFAULT 'fingerprint_match_existing_transaction',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(account_id, fingerprint),
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id)
+                );
+
+                CREATE TABLE IF NOT EXISTS batch_transaction_links (
+                    batch_transaction_link_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    import_batch_id INTEGER NOT NULL,
+                    source_row_number INTEGER NOT NULL,
+                    transaction_number TEXT,
+                    fingerprint TEXT NOT NULL,
+                    historical_transaction_id INTEGER,
+                    categorization_transaction_key TEXT,
+                    link_status TEXT NOT NULL,
+                    duplicate_reason TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(import_batch_id, source_row_number),
+                    FOREIGN KEY(import_batch_id) REFERENCES import_batches(import_batch_id) ON DELETE CASCADE,
+                    FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id)
+                );
+                """
+            )
+
+    def fetch_account_by_key(self, account_key: str) -> HistoricalAccount | None:
+        with self.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT account_id, account_key, identity_source, iban, account_number, account_owner_marker, currency
+                FROM accounts
+                WHERE account_key = ?
+                """,
+                (account_key,),
+            ).fetchone()
+        return self._account_from_row(row)
+
+    def upsert_account(
+        self,
+        *,
+        account_key: str,
+        identity_source: str,
+        iban: str | None,
+        account_number: str | None,
+        account_owner_marker: str | None,
+        currency: str | None,
+    ) -> HistoricalAccount:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO accounts (
+                    account_key, identity_source, iban, account_number, account_owner_marker, currency
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(account_key) DO UPDATE SET
+                    identity_source = excluded.identity_source,
+                    iban = COALESCE(excluded.iban, accounts.iban),
+                    account_number = COALESCE(excluded.account_number, accounts.account_number),
+                    account_owner_marker = COALESCE(excluded.account_owner_marker, accounts.account_owner_marker),
+                    currency = COALESCE(excluded.currency, accounts.currency),
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (account_key, identity_source, iban, account_number, account_owner_marker, currency),
+            )
+            row = connection.execute(
+                """
+                SELECT account_id, account_key, identity_source, iban, account_number, account_owner_marker, currency
+                FROM accounts
+                WHERE account_key = ?
+                """,
+                (account_key,),
+            ).fetchone()
+        account = self._account_from_row(row)
+        if account is None:
+            raise RuntimeError("Failed to persist account.")
+        return account
+
+    def upsert_import_batch(
+        self,
+        *,
+        batch_date: str,
+        csv_path: str,
+        pdf_path: str,
+        period_start: str | None,
+        period_end: str | None,
+        account_id: int,
+        processing_status: str,
+        row_count: int,
+        inserted_transaction_count: int,
+        duplicate_transaction_count: int,
+        overlap_warning: bool,
+        overlap_status: str,
+        overlap_summary: dict[str, object],
+    ) -> tuple[int, str | None]:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO import_batches (
+                    batch_date, csv_path, pdf_path, period_start, period_end, account_id, processing_status,
+                    row_count, inserted_transaction_count, duplicate_transaction_count, overlap_warning,
+                    overlap_status, overlap_summary_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(batch_date, csv_path, pdf_path) DO UPDATE SET
+                    period_start = excluded.period_start,
+                    period_end = excluded.period_end,
+                    account_id = excluded.account_id,
+                    processing_status = excluded.processing_status,
+                    row_count = excluded.row_count,
+                    inserted_transaction_count = excluded.inserted_transaction_count,
+                    duplicate_transaction_count = excluded.duplicate_transaction_count,
+                    overlap_warning = excluded.overlap_warning,
+                    overlap_status = excluded.overlap_status,
+                    overlap_summary_json = excluded.overlap_summary_json
+                """,
+                (
+                    batch_date,
+                    csv_path,
+                    pdf_path,
+                    period_start,
+                    period_end,
+                    account_id,
+                    processing_status,
+                    row_count,
+                    inserted_transaction_count,
+                    duplicate_transaction_count,
+                    1 if overlap_warning else 0,
+                    overlap_status,
+                    json.dumps(overlap_summary),
+                ),
+            )
+            row = connection.execute(
+                """
+                SELECT import_batch_id, imported_at
+                FROM import_batches
+                WHERE batch_date = ? AND csv_path = ? AND pdf_path = ?
+                """,
+                (batch_date, csv_path, pdf_path),
+            ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to persist import batch.")
+        return int(row["import_batch_id"]), row["imported_at"]
+
+    def fetch_batch(self, *, batch_date: str, csv_path: str, pdf_path: str):
+        with self.connection() as connection:
+            return connection.execute(
+                """
+                SELECT *
+                FROM import_batches
+                WHERE batch_date = ? AND csv_path = ? AND pdf_path = ?
+                """,
+                (batch_date, csv_path, pdf_path),
+            ).fetchone()
+
+    def fetch_batch_links(self, import_batch_id: int) -> dict[int, sqlite3.Row]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT *
+                FROM batch_transaction_links
+                WHERE import_batch_id = ?
+                """,
+                (import_batch_id,),
+            ).fetchall()
+        return {int(row["source_row_number"]): row for row in rows}
+
+    def fetch_account_batches(self, account_id: int, *, exclude_batch_id: int | None = None) -> tuple[sqlite3.Row, ...]:
+        query = """
+            SELECT *
+            FROM import_batches
+            WHERE account_id = ?
+        """
+        params: list[object] = [account_id]
+        if exclude_batch_id is not None:
+            query += " AND import_batch_id <> ?"
+            params.append(exclude_batch_id)
+        query += " ORDER BY COALESCE(period_start, batch_date), batch_date"
+        with self.connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return tuple(rows)
+
+    def fetch_fingerprint(self, account_id: int, fingerprint: str):
+        with self.connection() as connection:
+            return connection.execute(
+                """
+                SELECT fingerprint_id, account_id, fingerprint, historical_transaction_id, duplicate_reason
+                FROM transaction_fingerprints
+                WHERE account_id = ? AND fingerprint = ?
+                """,
+                (account_id, fingerprint),
+            ).fetchone()
+
+    def fetch_historical_transaction(self, historical_transaction_id: int):
+        with self.connection() as connection:
+            return connection.execute(
+                "SELECT * FROM historical_transactions WHERE historical_transaction_id = ?",
+                (historical_transaction_id,),
+            ).fetchone()
+
+    def fetch_historical_transaction_by_fingerprint(self, account_id: int, fingerprint: str):
+        with self.connection() as connection:
+            return connection.execute(
+                """
+                SELECT *
+                FROM historical_transactions
+                WHERE account_id = ? AND fingerprint = ?
+                """,
+                (account_id, fingerprint),
+            ).fetchone()
+
+    def list_account_historical_transactions(self, account_id: int) -> tuple[sqlite3.Row, ...]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT h.*, b.batch_date AS first_seen_batch_date
+                FROM historical_transactions h
+                JOIN import_batches b ON b.import_batch_id = h.first_seen_batch_id
+                WHERE h.account_id = ?
+                ORDER BY b.batch_date, h.first_seen_batch_id, h.historical_transaction_id
+                """,
+                (account_id,),
+            ).fetchall()
+        return tuple(rows)
+
+    def replace_fingerprint_aliases(
+        self,
+        *,
+        account_id: int,
+        fingerprint_version: str,
+        aliases: tuple[tuple[str, int, str], ...],
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                DELETE FROM transaction_fingerprints
+                WHERE account_id = ? AND fingerprint_version = ?
+                """,
+                (account_id, fingerprint_version),
+            )
+            connection.executemany(
+                """
+                INSERT OR IGNORE INTO transaction_fingerprints (
+                    account_id, fingerprint, historical_transaction_id, fingerprint_version, duplicate_reason
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                tuple(
+                    (
+                        account_id,
+                        fingerprint,
+                        historical_transaction_id,
+                        fingerprint_version,
+                        duplicate_reason,
+                    )
+                    for fingerprint, historical_transaction_id, duplicate_reason in aliases
+                ),
+            )
+
+    def upsert_historical_transaction(
+        self,
+        *,
+        account_id: int,
+        historical_transaction_id: int | None,
+        first_seen_batch_id: int,
+        fingerprint: str,
+        categorization_transaction_key: str | None,
+        source_row_number: int,
+        transaction_number: str | None,
+        booking_date: str | None,
+        value_date: str | None,
+        trade_date: str | None,
+        raw_description: str,
+        counterparty_guess: str,
+        debit: str,
+        credit: str,
+        signed_amount: str,
+        running_balance: str | None,
+        row_type: str,
+        reconciliation_status: str,
+        reconciliation_difference: str | None,
+        excluded_from_analytics: bool,
+        canonical_merchant: str | None,
+        payment_type: str | None,
+        category: str | None,
+        subcategory: str | None,
+        category_confidence: str | None,
+        category_source: str | None,
+    ) -> int:
+        with self.connection() as connection:
+            payload = (
+                account_id,
+                first_seen_batch_id,
+                fingerprint,
+                categorization_transaction_key,
+                source_row_number,
+                transaction_number,
+                booking_date,
+                value_date,
+                trade_date,
+                raw_description,
+                counterparty_guess,
+                debit,
+                credit,
+                signed_amount,
+                running_balance,
+                row_type,
+                reconciliation_status,
+                reconciliation_difference,
+                1 if excluded_from_analytics else 0,
+                canonical_merchant,
+                payment_type,
+                category,
+                subcategory,
+                category_confidence,
+                category_source,
+            )
+            if historical_transaction_id is not None:
+                connection.execute(
+                    """
+                    UPDATE historical_transactions
+                    SET
+                        fingerprint = ?,
+                        categorization_transaction_key = ?,
+                        source_row_number = ?,
+                        transaction_number = COALESCE(?, transaction_number),
+                        booking_date = ?,
+                        value_date = ?,
+                        trade_date = ?,
+                        raw_description = ?,
+                        counterparty_guess = ?,
+                        debit = ?,
+                        credit = ?,
+                        signed_amount = ?,
+                        running_balance = ?,
+                        row_type = ?,
+                        reconciliation_status = ?,
+                        reconciliation_difference = ?,
+                        excluded_from_analytics = ?,
+                        canonical_merchant = ?,
+                        payment_type = ?,
+                        category = ?,
+                        subcategory = ?,
+                        category_confidence = ?,
+                        category_source = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE historical_transaction_id = ? AND account_id = ?
+                    """,
+                    (
+                        fingerprint,
+                        categorization_transaction_key,
+                        source_row_number,
+                        transaction_number,
+                        booking_date,
+                        value_date,
+                        trade_date,
+                        raw_description,
+                        counterparty_guess,
+                        debit,
+                        credit,
+                        signed_amount,
+                        running_balance,
+                        row_type,
+                        reconciliation_status,
+                        reconciliation_difference,
+                        1 if excluded_from_analytics else 0,
+                        canonical_merchant,
+                        payment_type,
+                        category,
+                        subcategory,
+                        category_confidence,
+                        category_source,
+                        historical_transaction_id,
+                        account_id,
+                    ),
+                )
+                row = connection.execute(
+                    """
+                    SELECT historical_transaction_id
+                    FROM historical_transactions
+                    WHERE historical_transaction_id = ? AND account_id = ?
+                    """,
+                    (historical_transaction_id, account_id),
+                ).fetchone()
+            else:
+                connection.execute(
+                    """
+                    INSERT INTO historical_transactions (
+                        account_id, first_seen_batch_id, fingerprint, categorization_transaction_key, source_row_number,
+                        transaction_number, booking_date, value_date, trade_date, raw_description, counterparty_guess,
+                        debit, credit, signed_amount, running_balance, row_type, reconciliation_status,
+                        reconciliation_difference, excluded_from_analytics, canonical_merchant, payment_type, category,
+                        subcategory, category_confidence, category_source
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(account_id, fingerprint) DO UPDATE SET
+                        categorization_transaction_key = excluded.categorization_transaction_key,
+                        source_row_number = excluded.source_row_number,
+                        transaction_number = COALESCE(excluded.transaction_number, historical_transactions.transaction_number),
+                        booking_date = excluded.booking_date,
+                        value_date = excluded.value_date,
+                        trade_date = excluded.trade_date,
+                        raw_description = excluded.raw_description,
+                        counterparty_guess = excluded.counterparty_guess,
+                        debit = excluded.debit,
+                        credit = excluded.credit,
+                        signed_amount = excluded.signed_amount,
+                        running_balance = excluded.running_balance,
+                        row_type = excluded.row_type,
+                        reconciliation_status = excluded.reconciliation_status,
+                        reconciliation_difference = excluded.reconciliation_difference,
+                        excluded_from_analytics = excluded.excluded_from_analytics,
+                        canonical_merchant = excluded.canonical_merchant,
+                        payment_type = excluded.payment_type,
+                        category = excluded.category,
+                        subcategory = excluded.subcategory,
+                        category_confidence = excluded.category_confidence,
+                        category_source = excluded.category_source,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    payload,
+                )
+                row = connection.execute(
+                    """
+                    SELECT historical_transaction_id
+                    FROM historical_transactions
+                    WHERE account_id = ? AND fingerprint = ?
+                    """,
+                    (account_id, fingerprint),
+                ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to persist historical transaction.")
+        return int(row["historical_transaction_id"])
+
+    def upsert_fingerprint(
+        self,
+        *,
+        account_id: int,
+        fingerprint: str,
+        historical_transaction_id: int,
+        duplicate_reason: str,
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO transaction_fingerprints (
+                    account_id, fingerprint, historical_transaction_id, duplicate_reason
+                ) VALUES (?, ?, ?, ?)
+                ON CONFLICT(account_id, fingerprint) DO UPDATE SET
+                    historical_transaction_id = excluded.historical_transaction_id,
+                    duplicate_reason = excluded.duplicate_reason
+                """,
+                (account_id, fingerprint, historical_transaction_id, duplicate_reason),
+            )
+
+    def upsert_batch_transaction_link(
+        self,
+        *,
+        import_batch_id: int,
+        source_row_number: int,
+        transaction_number: str | None,
+        fingerprint: str,
+        historical_transaction_id: int | None,
+        categorization_transaction_key: str | None,
+        link_status: str,
+        duplicate_reason: str | None,
+    ) -> None:
+        with self.connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO batch_transaction_links (
+                    import_batch_id, source_row_number, transaction_number, fingerprint, historical_transaction_id,
+                    categorization_transaction_key, link_status, duplicate_reason
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(import_batch_id, source_row_number) DO UPDATE SET
+                    transaction_number = excluded.transaction_number,
+                    fingerprint = excluded.fingerprint,
+                    historical_transaction_id = excluded.historical_transaction_id,
+                    categorization_transaction_key = excluded.categorization_transaction_key,
+                    link_status = excluded.link_status,
+                    duplicate_reason = excluded.duplicate_reason,
+                    updated_at = CURRENT_TIMESTAMP
+                """,
+                (
+                    import_batch_id,
+                    source_row_number,
+                    transaction_number,
+                    fingerprint,
+                    historical_transaction_id,
+                    categorization_transaction_key,
+                    link_status,
+                    duplicate_reason,
+                ),
+            )
+
+    def count_historical_transactions(self, account_id: int) -> int:
+        with self.connection() as connection:
+            row = connection.execute(
+                "SELECT COUNT(*) AS count FROM historical_transactions WHERE account_id = ?",
+                (account_id,),
+            ).fetchone()
+        return int(row["count"]) if row is not None else 0
+
+    def summarize_batch_links(self, import_batch_id: int) -> tuple[int, int]:
+        with self.connection() as connection:
+            row = connection.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN link_status = 'inserted' THEN 1 ELSE 0 END) AS inserted_count,
+                    SUM(CASE WHEN link_status = 'duplicate' THEN 1 ELSE 0 END) AS duplicate_count
+                FROM batch_transaction_links
+                WHERE import_batch_id = ?
+                """,
+                (import_batch_id,),
+            ).fetchone()
+        if row is None:
+            return (0, 0)
+        return (int(row["inserted_count"] or 0), int(row["duplicate_count"] or 0))
+
+    def list_import_history(self) -> tuple[sqlite3.Row, ...]:
+        with self.connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT
+                    b.import_batch_id,
+                    b.batch_date,
+                    b.csv_path,
+                    b.pdf_path,
+                    b.period_start,
+                    b.period_end,
+                    b.imported_at,
+                    b.processing_status,
+                    b.row_count,
+                    b.inserted_transaction_count,
+                    b.duplicate_transaction_count,
+                    b.overlap_warning,
+                    b.overlap_status,
+                    a.account_id,
+                    a.account_key,
+                    a.identity_source,
+                    a.iban,
+                    a.account_number,
+                    a.account_owner_marker,
+                    a.currency
+                FROM import_batches b
+                JOIN accounts a ON a.account_id = b.account_id
+                ORDER BY b.imported_at DESC, b.import_batch_id DESC
+                """
+            ).fetchall()
+        return tuple(rows)
+
+    @staticmethod
+    def _account_from_row(row: sqlite3.Row | None) -> HistoricalAccount | None:
+        if row is None:
+            return None
+        return HistoricalAccount(
+            account_id=int(row["account_id"]),
+            account_key=row["account_key"],
+            identity_source=row["identity_source"],
+            iban=row["iban"],
+            account_number=row["account_number"],
+            account_owner_marker=row["account_owner_marker"],
+            currency=row["currency"],
+        )

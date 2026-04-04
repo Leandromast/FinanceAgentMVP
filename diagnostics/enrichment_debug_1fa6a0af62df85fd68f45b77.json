@@ -1,0 +1,108 @@
+{
+  "cache_check": {
+    "cache_hit": false,
+    "cache_key": "ba47be0a972e1278e4cb2a7c",
+    "cache_key_generated": true,
+    "cached_result": {},
+    "cached_result_exists": false
+  },
+  "database_snapshot": {
+    "database_path": "C:\\Users\\Administrator\\Desktop\\FinanceAgentMVP\\bank\\categorization.sqlite3",
+    "existing_assignment": {
+      "assigned_at": "2026-04-03 19:59:32",
+      "batch_date": "20260403",
+      "canonical_merchant": "PAUL SAINT LOUIS 68300",
+      "category": "Other",
+      "category_confidence": "0.00",
+      "category_source": "uncategorized",
+      "enrichment_confidence": null,
+      "enrichment_source": "lookup_failed",
+      "enrichment_status": "failed",
+      "excluded_from_categorization": 0,
+      "inferred_business_type": "",
+      "inferred_website": "",
+      "is_recurring_candidate": 0,
+      "needs_review": 1,
+      "payment_type": "card",
+      "raw_description": "PAUL SAINT LOUIS;68300 ST LOUIS | 20692024-0 09/28; Debit card payment | Card transaction amount: -28.40 EUR; Exchange rate: 0.921767; Costs: UBS Debit Card payment - abroad -1.00 CHF; Transaction no. 9930576BN1876072",
+      "rule_id": null,
+      "rule_name": "",
+      "source_detail": "No deterministic rule, merchant mapping, or enrichment matched",
+      "source_row_number": 24,
+      "subcategory": "Uncategorized",
+      "transaction_key": "1fa6a0af62df85fd68f45b77",
+      "transaction_number": "9930576BN1876072",
+      "user_override": 0
+    }
+  },
+  "eligibility_check": {
+    "alias_used": false,
+    "canonical_merchant_used": "PAUL SAINT LOUIS 68300",
+    "eligible": true,
+    "is_recurring_candidate": false,
+    "payment_type_used": "card",
+    "reason": "Fallback categorization produced uncategorized with confidence 0.00 (Other/Uncategorized)"
+  },
+  "final_decision": {
+    "category_source_after_debug": "uncategorized",
+    "decision": "failed",
+    "reason": "Provider request did not return a usable payload.",
+    "row_remained_uncategorized": true,
+    "row_remained_uncategorized_reason": "The row stayed on its fallback category because the live enrichment result was empty, invalid, or unmapped."
+  },
+  "generated_at": "2026-04-03T20:15:11+00:00",
+  "lookup_input": {
+    "canonical_merchant_value": "PAUL SAINT LOUIS 68300",
+    "lookup_key": "ba47be0a972e1278e4cb2a7c",
+    "normalization": {
+      "merchant_segment": "PAUL SAINT LOUIS;68300 ST LOUIS ",
+      "query": "PAUL SAINT LOUIS; ST LOUIS",
+      "raw_description": "PAUL SAINT LOUIS;68300 ST LOUIS | 20692024-0 09/28; Debit card payment | Card transaction amount: -28.40 EUR; Exchange rate: 0.921767; Costs: UBS Debit Card payment - abroad -1.00 CHF; Transaction no. 9930576BN1876072",
+      "without_long_numbers": "PAUL SAINT LOUIS;  ST LOUIS",
+      "without_payment_noise": "PAUL SAINT LOUIS;  ST LOUIS",
+      "without_transaction_number": "PAUL SAINT LOUIS;68300 ST LOUIS"
+    },
+    "query_text": "PAUL SAINT LOUIS; ST LOUIS",
+    "raw_description_value": "PAUL SAINT LOUIS;68300 ST LOUIS | 20692024-0 09/28; Debit card payment | Card transaction amount: -28.40 EUR; Exchange rate: 0.921767; Costs: UBS Debit Card payment - abroad -1.00 CHF; Transaction no. 9930576BN1876072"
+  },
+  "provider_execution": {
+    "exception_message": "<urlopen error [WinError 10061] No connection could be made because the target machine actively refused it>",
+    "exception_type": "URLError",
+    "network_lookup_attempted": true,
+    "provider_class_name": "SafeDuckDuckGoMerchantLookupProvider",
+    "provider_configured": true,
+    "provider_module_name": "finance_mvp.categorization.web_enrichment",
+    "response_status": ""
+  },
+  "provider_output": {
+    "inferred_business_type": "",
+    "inferred_website": "",
+    "raw_provider_result": {},
+    "suggested_category": "",
+    "suggested_subcategory": "",
+    "suggestion_confidence": "",
+    "valid_category_mapping": false
+  },
+  "transaction": {
+    "booking_date": "2026-03-17",
+    "canonical_merchant": "PAUL SAINT LOUIS 68300",
+    "current_category": "Other",
+    "current_category_source": "uncategorized",
+    "current_enrichment_source": "lookup_failed",
+    "current_enrichment_status": "failed",
+    "current_inferred_business_type": "",
+    "current_inferred_website": "",
+    "current_subcategory": "Uncategorized",
+    "payment_type": "card",
+    "raw_description": "PAUL SAINT LOUIS;68300 ST LOUIS | 20692024-0 09/28; Debit card payment | Card transaction amount: -28.40 EUR; Exchange rate: 0.921767; Costs: UBS Debit Card payment - abroad -1.00 CHF; Transaction no. 9930576BN1876072",
+    "reconciliation_difference": "0.00",
+    "reconciliation_status": "matched",
+    "row_type": "card_or_direct_debit",
+    "running_balance": "18154.69",
+    "signed_amount": "-27.18",
+    "source_row_number": 24,
+    "transaction_identifier": "1fa6a0af62df85fd68f45b77",
+    "transaction_number": "9930576BN1876072",
+    "value_date": "2026-03-14"
+  }
+}

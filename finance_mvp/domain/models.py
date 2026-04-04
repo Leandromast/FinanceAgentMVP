@@ -1,0 +1,555 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+
+@dataclass(frozen=True)
+class BatchFileSet:
+    batch_date: str
+    csv_path: Path | None = None
+    pdf_path: Path | None = None
+    issues: tuple[str, ...] = ()
+
+    @property
+    def is_valid(self) -> bool:
+        return self.csv_path is not None and self.pdf_path is not None and not self.issues
+
+
+@dataclass(frozen=True)
+class BatchDiscoveryEntry:
+    name: str
+    path: Path
+    matched: bool
+    reason: str
+    batch_date: str | None = None
+    extension: str | None = None
+
+
+@dataclass(frozen=True)
+class BatchDiscoverySnapshot:
+    bank_root: Path
+    resolved_bank_root: Path
+    entries: tuple[BatchDiscoveryEntry, ...]
+    batches: tuple[BatchFileSet, ...]
+
+    @property
+    def matched_entries(self) -> tuple[BatchDiscoveryEntry, ...]:
+        return tuple(entry for entry in self.entries if entry.matched)
+
+    @property
+    def ignored_entries(self) -> tuple[BatchDiscoveryEntry, ...]:
+        return tuple(entry for entry in self.entries if not entry.matched)
+
+    @property
+    def valid_batches(self) -> tuple[BatchFileSet, ...]:
+        return tuple(batch for batch in self.batches if batch.is_valid)
+
+    @property
+    def latest_valid_batch(self) -> BatchFileSet | None:
+        return self.valid_batches[0] if self.valid_batches else None
+
+
+@dataclass(frozen=True)
+class StatementMetadata:
+    account_number: str | None
+    iban: str | None
+    period_from: date | None
+    period_until: date | None
+    opening_balance: Decimal | None
+    closing_balance: Decimal | None
+    currency: str | None
+    transaction_count: int | None
+
+
+@dataclass(frozen=True)
+class Transaction:
+    source_row_number: int
+    trade_date: date | None
+    trade_time: str | None
+    booking_date: date | None
+    value_date: date | None
+    currency: str | None
+    debit: Decimal
+    credit: Decimal
+    individual_amount: Decimal | None
+    running_balance: Decimal | None
+    transaction_number: str | None
+    description_1: str
+    description_2: str
+    description_3: str
+    footnotes: str
+
+
+@dataclass(frozen=True)
+class NormalizedTransaction:
+    source_row_number: int
+    booking_date: date | None
+    value_date: date | None
+    trade_date: date | None
+    raw_description: str
+    counterparty_guess: str
+    debit: Decimal
+    credit: Decimal
+    signed_amount: Decimal
+    running_balance: Decimal | None
+    row_type: str
+    transaction_number: str | None
+    excluded_from_analytics: bool
+    original_order_index: int
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        for key in ("booking_date", "value_date", "trade_date"):
+            payload[key] = payload[key].isoformat() if payload[key] else ""
+        for key in ("debit", "credit", "signed_amount", "running_balance"):
+            value = payload[key]
+            payload[key] = "" if value is None else f"{value:.2f}"
+        return payload
+
+
+@dataclass(frozen=True)
+class ReconciliationRow:
+    transaction: NormalizedTransaction
+    expected_balance: Decimal | None
+    reconciliation_difference: Decimal | None
+    reconciliation_status: str
+
+    def to_dict(self) -> dict[str, Any]:
+        data = self.transaction.to_dict()
+        data["expected_balance"] = "" if self.expected_balance is None else f"{self.expected_balance:.2f}"
+        data["reconciliation_difference"] = (
+            "" if self.reconciliation_difference is None else f"{self.reconciliation_difference:.2f}"
+        )
+        data["reconciliation_status"] = self.reconciliation_status
+        return data
+
+
+@dataclass(frozen=True)
+class Anomaly:
+    category: str
+    severity: str
+    source_row_number: int | None
+    transaction_number: str | None
+    message: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class PdfAuditData:
+    page_count: int
+    created_on: date | None
+    current_balance: Decimal | None
+    iban: str | None
+    visible_balances: tuple[Decimal, ...] = ()
+    opening_balance_row_amount: Decimal | None = None
+    opening_balance_row_label: str | None = None
+    period_months: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class DocumentComparison:
+    csv_period_from: date | None
+    csv_period_until: date | None
+    pdf_created_on: date | None
+    csv_closing_balance: Decimal | None
+    pdf_current_balance: Decimal | None
+    csv_opening_balance: Decimal | None
+    pdf_opening_balance_row_amount: Decimal | None
+    csv_transaction_count: int | None
+    normalized_transaction_count: int
+    opening_balance_row_count: int
+    running_balances_missing_in_pdf: tuple[str, ...] = ()
+    balances_seen_in_pdf_not_in_csv: tuple[str, ...] = ()
+    iban_match: bool | None = None
+    closing_balance_match: bool | None = None
+    opening_balance_match: bool | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        for key in ("csv_period_from", "csv_period_until", "pdf_created_on"):
+            value = data[key]
+            data[key] = value.isoformat() if value else None
+        for key in (
+            "csv_closing_balance",
+            "pdf_current_balance",
+            "csv_opening_balance",
+            "pdf_opening_balance_row_amount",
+        ):
+            value = data[key]
+            data[key] = None if value is None else f"{value:.2f}"
+        return data
+
+
+@dataclass(frozen=True)
+class AuditSummary:
+    batch_date: str
+    selected_csv: Path
+    selected_pdf: Path
+    metadata: StatementMetadata
+    pdf_audit: PdfAuditData
+    document_comparison: DocumentComparison
+    anomaly_count: int
+    reconciliation_failures: int
+    valid_running_balances: int
+    total_transactions: int
+
+    def to_lines(self) -> list[str]:
+        metadata = self.metadata
+        comparison = self.document_comparison
+        lines = [
+            f"Batch: {self.batch_date}",
+            f"CSV: {self.selected_csv}",
+            f"PDF: {self.selected_pdf}",
+            "",
+            "Statement metadata",
+            f"  Period: {metadata.period_from or 'N/A'} to {metadata.period_until or 'N/A'}",
+            f"  Currency: {metadata.currency or 'N/A'}",
+            f"  Account: {metadata.account_number or 'N/A'}",
+            f"  IBAN: {metadata.iban or 'N/A'}",
+            f"  Opening balance: {metadata.opening_balance if metadata.opening_balance is not None else 'N/A'}",
+            f"  Closing balance: {metadata.closing_balance if metadata.closing_balance is not None else 'N/A'}",
+            f"  CSV transaction count: {metadata.transaction_count if metadata.transaction_count is not None else 'N/A'}",
+            "",
+            "Reconciliation",
+            f"  Total normalized rows: {self.total_transactions}",
+            f"  Running balances validated: {self.valid_running_balances}",
+            f"  Running balance failures: {self.reconciliation_failures}",
+            f"  Anomalies: {self.anomaly_count}",
+            "",
+            "CSV/PDF comparison",
+            f"  PDF created on: {self.pdf_audit.created_on or 'N/A'}",
+            f"  PDF current balance: {self.pdf_audit.current_balance if self.pdf_audit.current_balance is not None else 'N/A'}",
+            f"  IBAN match: {comparison.iban_match}",
+            f"  Closing balance match: {comparison.closing_balance_match}",
+            f"  Opening balance match: {comparison.opening_balance_match}",
+            f"  Balances missing in PDF: {len(comparison.running_balances_missing_in_pdf)}",
+            f"  Extra balances seen in PDF: {len(comparison.balances_seen_in_pdf_not_in_csv)}",
+        ]
+        return lines
+
+
+@dataclass(frozen=True)
+class ProcessingResult:
+    batch: BatchFileSet
+    metadata: StatementMetadata
+    transactions: tuple[NormalizedTransaction, ...]
+    reconciliation_rows: tuple[ReconciliationRow, ...]
+    anomalies: tuple[Anomaly, ...]
+    pdf_audit: PdfAuditData
+    document_comparison: DocumentComparison
+    audit_summary: AuditSummary
+    output_directory: Path
+    categorization_result: "CategorizationResult | None" = None
+    historical_import_result: "HistoricalImportResult | None" = None
+
+
+@dataclass(frozen=True)
+class CategoryDefinition:
+    category: str
+    subcategory: str = ""
+    is_active: bool = True
+
+
+@dataclass(frozen=True)
+class MerchantNormalizationResult:
+    canonical_merchant: str
+    payment_type: str
+
+
+@dataclass(frozen=True)
+class RuleCondition:
+    field_name: str
+    operator: str
+    value: str = ""
+    value_min: Decimal | None = None
+    value_max: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class CategoryRule:
+    rule_id: int | None
+    priority: int
+    category: str
+    subcategory: str
+    match_type: str
+    pattern: str
+    payment_type: str | None = None
+    amount_min: Decimal | None = None
+    amount_max: Decimal | None = None
+    recurring_only: bool = False
+    confidence: Decimal = Decimal("0.80")
+    is_active: bool = True
+    source: str = "local"
+    conditions: tuple[RuleCondition, ...] = ()
+    name: str = ""
+
+
+@dataclass(frozen=True)
+class WebEnrichmentResult:
+    lookup_key: str
+    canonical_merchant: str
+    payment_type: str
+    category: str
+    subcategory: str
+    confidence: Decimal
+    provider_name: str
+    source: str = "web_enrichment"
+    inferred_website: str = ""
+    inferred_business_type: str = ""
+
+
+@dataclass(frozen=True)
+class MerchantCategoryMapping:
+    canonical_merchant: str
+    default_category: str
+    default_subcategory: str = ""
+    mapping_source: str = "local"
+    enabled: bool = True
+    last_used: str | None = None
+    last_updated: str | None = None
+    linked_rule_count: int = 0
+
+
+@dataclass(frozen=True)
+class CategorizedTransaction:
+    source_row_number: int
+    booking_date: date | None
+    value_date: date | None
+    raw_description: str
+    transaction_number: str | None
+    signed_amount: Decimal
+    canonical_merchant: str
+    payment_type: str
+    category: str
+    subcategory: str
+    category_confidence: Decimal
+    category_source: str
+    source_detail: str
+    rule_id: int | None
+    rule_name: str
+    user_override: bool
+    needs_review: bool
+    is_recurring_candidate: bool
+    excluded_from_categorization: bool
+    transaction_key: str
+    enrichment_status: str = "not_applicable"
+    enrichment_source: str = ""
+    enrichment_confidence: Decimal | None = None
+    inferred_website: str = ""
+    inferred_business_type: str = ""
+    _enrichment_rows_checked: int = 0
+    _cached_lookup_hits: int = 0
+    _fresh_lookup_attempted: int = 0
+    _successful_lookup_count: int = 0
+    _failed_lookup_count: int = 0
+
+    @property
+    def confidence(self) -> Decimal:
+        return self.category_confidence
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source_row_number": self.source_row_number,
+            "booking_date": self.booking_date.isoformat() if self.booking_date else "",
+            "value_date": self.value_date.isoformat() if self.value_date else "",
+            "raw_description": self.raw_description,
+            "transaction_number": self.transaction_number or "",
+            "signed_amount": f"{self.signed_amount:.2f}",
+            "canonical_merchant": self.canonical_merchant,
+            "payment_type": self.payment_type,
+            "category": self.category,
+            "subcategory": self.subcategory,
+            "confidence": f"{self.category_confidence:.2f}",
+            "category_confidence": f"{self.category_confidence:.2f}",
+            "category_source": self.category_source,
+            "source_detail": self.source_detail,
+            "rule_id": "" if self.rule_id is None else self.rule_id,
+            "rule_name": self.rule_name,
+            "user_override": self.user_override,
+            "needs_review": self.needs_review,
+            "is_recurring_candidate": self.is_recurring_candidate,
+            "excluded_from_categorization": self.excluded_from_categorization,
+            "enrichment_status": self.enrichment_status,
+            "enrichment_source": self.enrichment_source,
+            "enrichment_confidence": (
+                "" if self.enrichment_confidence is None else f"{self.enrichment_confidence:.2f}"
+            ),
+            "inferred_website": self.inferred_website,
+            "inferred_business_type": self.inferred_business_type,
+            "transaction_key": self.transaction_key,
+        }
+
+
+@dataclass(frozen=True)
+class WebEnrichmentRunSummary:
+    rows_checked: int = 0
+    cached_hits: int = 0
+    fresh_lookups_attempted: int = 0
+    successful_enrichments: int = 0
+    failed_lookups: int = 0
+
+
+@dataclass(frozen=True)
+class CategorizationResult:
+    assignments: tuple[CategorizedTransaction, ...]
+    database_path: Path
+    skipped: bool = False
+    skip_reason: str | None = None
+    cache_hits: int = 0
+    enrichment_hits: int = 0
+    enrichment_run_summary: WebEnrichmentRunSummary = WebEnrichmentRunSummary()
+
+    def source_summary_counts(self) -> dict[str, int]:
+        summary = {
+            "manual_override": 0,
+            "local_rule": 0,
+            "merchant_mapping": 0,
+            "web_enrichment": 0,
+            "heuristic": 0,
+            "uncategorized": 0,
+        }
+        for assignment in self.assignments:
+            if assignment.category_source in summary:
+                summary[assignment.category_source] += 1
+        return summary
+
+    def summary_lines(self) -> list[str]:
+        if self.skipped:
+            return [
+                "Categorization",
+                f"  Skipped: {self.skip_reason or 'unknown reason'}",
+            ]
+        uncategorized = sum(1 for item in self.assignments if item.needs_review)
+        manual = sum(1 for item in self.assignments if item.user_override)
+        recurring = sum(1 for item in self.assignments if item.is_recurring_candidate)
+        source_counts = self.source_summary_counts()
+        return [
+            "Categorization",
+            f"  Database: {self.database_path}",
+            f"  Transactions categorized: {len(self.assignments)}",
+            f"  Needs review: {uncategorized}",
+            f"  Manual overrides: {manual}",
+            f"  Recurring candidates: {recurring}",
+            f"  Manual override source count: {source_counts['manual_override']}",
+            f"  Local rule source count: {source_counts['local_rule']}",
+            f"  Merchant mapping source count: {source_counts['merchant_mapping']}",
+            f"  Web enrichment source count: {source_counts['web_enrichment']}",
+            f"  Heuristic source count: {source_counts['heuristic']}",
+            f"  Uncategorized source count: {source_counts['uncategorized']}",
+            f"  Web enrichment cache hits: {self.cache_hits}",
+            f"  Web enrichment lookups used: {self.enrichment_hits}",
+        ]
+
+
+@dataclass(frozen=True)
+class HistoricalAccount:
+    account_id: int
+    account_key: str
+    identity_source: str
+    iban: str | None = None
+    account_number: str | None = None
+    account_owner_marker: str | None = None
+    currency: str | None = None
+
+    @property
+    def display_name(self) -> str:
+        if self.iban:
+            return self.iban
+        if self.account_number:
+            return self.account_number
+        if self.account_owner_marker:
+            return self.account_owner_marker
+        return self.account_key
+
+
+@dataclass(frozen=True)
+class ImportOverlapSummary:
+    overlap_exists: bool
+    overlap_type: str
+    overlapping_batch_dates: tuple[str, ...] = ()
+    duplicate_rows_detected: int = 0
+    looks_like_continuation: bool = False
+    possible_gap: bool = False
+    gap_days: int | None = None
+    has_prior_history: bool = False
+    full_duplicate_batch: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "overlap_exists": self.overlap_exists,
+            "overlap_type": self.overlap_type,
+            "overlapping_batch_dates": list(self.overlapping_batch_dates),
+            "duplicate_rows_detected": self.duplicate_rows_detected,
+            "looks_like_continuation": self.looks_like_continuation,
+            "possible_gap": self.possible_gap,
+            "gap_days": self.gap_days,
+            "has_prior_history": self.has_prior_history,
+            "full_duplicate_batch": self.full_duplicate_batch,
+        }
+
+
+@dataclass(frozen=True)
+class HistoricalImportResult:
+    account: HistoricalAccount
+    batch_id: int
+    processing_status: str
+    batch_date: str
+    total_rows: int
+    inserted_transactions: int
+    duplicate_transactions: int
+    historical_transaction_count: int
+    overlap_summary: ImportOverlapSummary
+    csv_path: Path
+    pdf_path: Path
+    period_start: date | None = None
+    period_end: date | None = None
+    imported_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "account": {
+                "account_id": self.account.account_id,
+                "account_key": self.account.account_key,
+                "display_name": self.account.display_name,
+                "identity_source": self.account.identity_source,
+                "iban": self.account.iban,
+                "account_number": self.account.account_number,
+                "account_owner_marker": self.account.account_owner_marker,
+                "currency": self.account.currency,
+            },
+            "batch_id": self.batch_id,
+            "processing_status": self.processing_status,
+            "batch_date": self.batch_date,
+            "csv_path": str(self.csv_path),
+            "pdf_path": str(self.pdf_path),
+            "period_start": self.period_start.isoformat() if self.period_start else None,
+            "period_end": self.period_end.isoformat() if self.period_end else None,
+            "imported_at": self.imported_at,
+            "total_rows": self.total_rows,
+            "inserted_transactions": self.inserted_transactions,
+            "duplicate_transactions": self.duplicate_transactions,
+            "historical_transaction_count": self.historical_transaction_count,
+            "overlap_summary": self.overlap_summary.to_dict(),
+        }
+
+    def summary_lines(self) -> list[str]:
+        overlap = self.overlap_summary
+        return [
+            "Historical ledger",
+            f"  Account: {self.account.display_name}",
+            f"  Identity source: {self.account.identity_source}",
+            f"  Batch status: {self.processing_status}",
+            f"  Total batch rows: {self.total_rows}",
+            f"  Inserted historical transactions: {self.inserted_transactions}",
+            f"  Duplicate rows skipped: {self.duplicate_transactions}",
+            f"  Historical rows for account: {self.historical_transaction_count}",
+            f"  Overlap status: {overlap.overlap_type}",
+            f"  Looks like continuation: {overlap.looks_like_continuation}",
+            f"  Possible gap: {overlap.possible_gap}",
+        ]

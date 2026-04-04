@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.venv/
+env/
+venv/
+bank/output/
+tests/_scratch/
+*.sqlite3
+desktop.ini
+*.lnk
