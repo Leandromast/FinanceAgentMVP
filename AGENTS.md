@@ -493,3 +493,29 @@ It must respect financial semantics so that:
 Do not implement full forecast, budget, or 12-month planning yet.
 This phase is only the semantic and monthly-ledger foundation required before those later capabilities.
 
+## Validation export rule
+
+The application should support a structured Excel validation export for manual review.
+
+This export must be additive and must not change:
+- reconciliation logic
+- parsing logic
+- categorization logic
+- rules behavior
+- merchant mapping behavior
+- web enrichment behavior
+- historical deduplication behavior
+- financial semantics behavior
+
+Preferred output:
+- bank/output/<latest_batch_or_run>/financial_validation_report.xlsx
+
+The workbook should help validate:
+- import history
+- historical transactions
+- monthly summaries
+- category summaries
+- diagnostics/coverage
+
+
+

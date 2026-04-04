@@ -6,6 +6,7 @@ from pathlib import Path
 
 from finance_mvp.domain.models import AuditSummary, ProcessingResult
 from finance_mvp.historical.service import list_financial_semantics, list_monthly_account_summaries
+from finance_mvp.reporting.validation_workbook import export_financial_validation_workbook
 
 
 def write_processing_outputs(result: ProcessingResult) -> None:
@@ -24,6 +25,7 @@ def write_processing_outputs(result: ProcessingResult) -> None:
     _write_financial_semantics_report(output_dir / "financial_semantics_report.json", result)
     _write_monthly_summary(output_dir / "monthly_summary.json", result)
     _write_monthly_category_summary(output_dir / "monthly_category_summary.csv", result)
+    _write_financial_validation_report(output_dir / "financial_validation_report.xlsx", result)
 
 
 def _write_normalized_transactions(path: Path, result: ProcessingResult) -> None:
@@ -215,3 +217,15 @@ def _write_monthly_category_summary(path: Path, result: ProcessingResult) -> Non
                         "amount": item["amount"],
                     }
                 )
+
+
+def _write_financial_validation_report(path: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        return
+    bank_root = result.output_directory.parent.parent
+    export_financial_validation_workbook(
+        bank_root,
+        path,
+        account_id=historical_result.account.account_id,
+    )

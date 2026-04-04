@@ -5,7 +5,7 @@ import re
 import tkinter as tk
 from decimal import Decimal
 from pathlib import Path
-from tkinter import messagebox, scrolledtext, ttk
+from tkinter import messagebox, ttk
 
 from finance_mvp.categorization.diagnostics import (
     collect_categorization_diagnostics,
@@ -14,7 +14,7 @@ from finance_mvp.categorization.diagnostics import (
 from finance_mvp.categorization.repository import CategorizationRepository
 from finance_mvp.categorization.rule_engine import match_rule
 from finance_mvp.categorization.web_enrichment import build_default_web_enricher
-from finance_mvp.historical.service import list_import_history
+from finance_mvp.historical.service import generate_financial_validation_report, list_import_history
 from finance_mvp.historical.service import list_monthly_account_summaries
 from finance_mvp.categorization.services import (
     apply_category_to_similar_transactions,
@@ -178,7 +178,13 @@ class FinanceApp:
 
         ttk.Button(top, text="Refresh Batches", command=self._refresh_batches).grid(row=0, column=2, sticky="w")
         ttk.Button(top, text="Run Reconciliation", command=self._run_selected_batch).grid(row=0, column=3, sticky="w", padx=(8, 0))
-        ttk.Label(top, textvariable=self.summary_var).grid(row=0, column=4, sticky="w", padx=(12, 0))
+        ttk.Button(top, text="Export Validation Workbook", command=self._export_validation_workbook).grid(
+            row=0,
+            column=4,
+            sticky="w",
+            padx=(8, 0),
+        )
+        ttk.Label(top, textvariable=self.summary_var).grid(row=0, column=5, sticky="w", padx=(12, 0))
 
         details = ttk.LabelFrame(self.root, text="Selected Batch", padding=12)
         details.pack(fill="x", padx=12, pady=(0, 12))
@@ -200,6 +206,80 @@ class FinanceApp:
         self._build_merchant_mapping_tab(notebook)
         self._build_rules_tab(notebook)
 
+    def _create_scrollable_tab(self, notebook: ttk.Notebook, title: str, *, padding: int = 8) -> ttk.Frame:
+        outer = ttk.Frame(notebook)
+        notebook.add(outer, text=title)
+
+        canvas = tk.Canvas(outer, highlightthickness=0, borderwidth=0)
+        vertical_scrollbar = ttk.Scrollbar(outer, orient="vertical", command=canvas.yview)
+        horizontal_scrollbar = ttk.Scrollbar(outer, orient="horizontal", command=canvas.xview)
+        canvas.configure(
+            yscrollcommand=vertical_scrollbar.set,
+            xscrollcommand=horizontal_scrollbar.set,
+        )
+
+        canvas.pack(side="left", fill="both", expand=True)
+        vertical_scrollbar.pack(side="right", fill="y")
+        horizontal_scrollbar.pack(side="bottom", fill="x")
+
+        content = ttk.Frame(canvas, padding=padding)
+        window_id = canvas.create_window((0, 0), window=content, anchor="nw")
+
+        def sync_scroll_region(_event=None) -> None:
+            canvas.itemconfigure(
+                window_id,
+                width=max(canvas.winfo_width(), content.winfo_reqwidth()),
+                height=max(canvas.winfo_height(), content.winfo_reqheight()),
+            )
+            bbox = canvas.bbox("all")
+            if bbox is not None:
+                canvas.configure(scrollregion=bbox)
+
+        content.bind("<Configure>", sync_scroll_region)
+        canvas.bind("<Configure>", sync_scroll_region)
+        return content
+
+    @staticmethod
+    def _build_treeview_with_scrollbars(parent: ttk.Frame, **tree_kwargs) -> ttk.Treeview:
+        container = ttk.Frame(parent)
+        container.pack(fill="both", expand=True)
+        container.columnconfigure(0, weight=1)
+        container.rowconfigure(0, weight=1)
+
+        tree = ttk.Treeview(container, **tree_kwargs)
+        vertical_scrollbar = ttk.Scrollbar(container, orient="vertical", command=tree.yview)
+        horizontal_scrollbar = ttk.Scrollbar(container, orient="horizontal", command=tree.xview)
+        tree.configure(
+            yscrollcommand=vertical_scrollbar.set,
+            xscrollcommand=horizontal_scrollbar.set,
+        )
+
+        tree.grid(row=0, column=0, sticky="nsew")
+        vertical_scrollbar.grid(row=0, column=1, sticky="ns")
+        horizontal_scrollbar.grid(row=1, column=0, sticky="ew")
+        return tree
+
+    @staticmethod
+    def _build_text_widget(parent: ttk.Frame, *, wrap: str = "none", height: int | None = None) -> tk.Text:
+        container = ttk.Frame(parent)
+        container.pack(fill="both", expand=True)
+        container.columnconfigure(0, weight=1)
+        container.rowconfigure(0, weight=1)
+
+        widget = tk.Text(container, wrap=wrap, height=height)
+        vertical_scrollbar = ttk.Scrollbar(container, orient="vertical", command=widget.yview)
+        horizontal_scrollbar = ttk.Scrollbar(container, orient="horizontal", command=widget.xview)
+        widget.configure(
+            yscrollcommand=vertical_scrollbar.set,
+            xscrollcommand=horizontal_scrollbar.set,
+        )
+
+        widget.grid(row=0, column=0, sticky="nsew")
+        vertical_scrollbar.grid(row=0, column=1, sticky="ns")
+        horizontal_scrollbar.grid(row=1, column=0, sticky="ew")
+        widget.configure(state="disabled")
+        return widget
+
     def _build_transaction_tab(self, notebook: ttk.Notebook) -> ttk.Treeview:
         frame = ttk.Frame(notebook)
         notebook.add(frame, text="Transactions")
@@ -217,39 +297,33 @@ class FinanceApp:
             "reconciliation_status",
             "reconciliation_difference",
         )
-        tree = ttk.Treeview(frame, columns=columns, show="headings")
+        tree = self._build_treeview_with_scrollbars(frame, columns=columns, show="headings")
         for column in columns:
             tree.heading(column, text=column)
             width = 110 if column not in {"raw_description", "counterparty_guess"} else 280
             tree.column(column, width=width, stretch=True)
         tree.tag_configure("anomaly", background="#ffe6e6")
         tree.tag_configure("opening", background="#fff7cc")
-        tree.pack(fill="both", expand=True)
         return tree
 
     def _build_anomaly_tab(self, notebook: ttk.Notebook) -> ttk.Treeview:
         frame = ttk.Frame(notebook)
         notebook.add(frame, text="Anomalies")
         columns = ("category", "severity", "source_row_number", "transaction_number", "message")
-        tree = ttk.Treeview(frame, columns=columns, show="headings")
+        tree = self._build_treeview_with_scrollbars(frame, columns=columns, show="headings")
         for column in columns:
             tree.heading(column, text=column)
             width = 120 if column != "message" else 800
             tree.column(column, width=width, stretch=True)
-        tree.pack(fill="both", expand=True)
         return tree
 
-    def _build_text_tab(self, notebook: ttk.Notebook, title: str) -> scrolledtext.ScrolledText:
+    def _build_text_tab(self, notebook: ttk.Notebook, title: str) -> tk.Text:
         frame = ttk.Frame(notebook)
         notebook.add(frame, text=title)
-        widget = scrolledtext.ScrolledText(frame, wrap="word")
-        widget.pack(fill="both", expand=True)
-        widget.configure(state="disabled")
-        return widget
+        return self._build_text_widget(frame, wrap="none")
 
     def _build_categorization_tab(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook, padding=8)
-        notebook.add(frame, text="Categorization")
+        frame = self._create_scrollable_tab(notebook, "Categorization")
 
         filters = ttk.LabelFrame(frame, text="Filters", padding=8)
         filters.pack(fill="x")
@@ -308,7 +382,15 @@ class FinanceApp:
         )
 
         columns = self._CATEGORIZATION_COLUMNS
-        self.categorization_tree = ttk.Treeview(frame, columns=columns, show="headings", height=15, selectmode="extended")
+        table_frame = ttk.Frame(frame)
+        table_frame.pack(fill="both", expand=True, pady=(8, 8))
+        self.categorization_tree = self._build_treeview_with_scrollbars(
+            table_frame,
+            columns=columns,
+            show="headings",
+            height=15,
+            selectmode="extended",
+        )
         headings = {
             "date": 100,
             "raw_description": 280,
@@ -342,7 +424,6 @@ class FinanceApp:
             )
         self.categorization_tree.tag_configure("needs_review", background="#ffe6e6")
         self.categorization_tree.tag_configure("manual", background="#e8f5e9")
-        self.categorization_tree.pack(fill="both", expand=True, pady=(8, 8))
         self.categorization_tree.bind("<<TreeviewSelect>>", lambda _: self._on_categorization_selection())
         self.categorization_tree.bind("<Double-1>", self._begin_inline_edit, add="+")
 
@@ -409,15 +490,12 @@ class FinanceApp:
 
         trace = ttk.LabelFrame(lower, text="Traceability", padding=8)
         trace.pack(side="left", fill="both", expand=True, padx=(8, 0))
-        self.categorization_trace = scrolledtext.ScrolledText(trace, wrap="word", height=12)
-        self.categorization_trace.pack(fill="both", expand=True)
-        self.categorization_trace.configure(state="disabled")
+        self.categorization_trace = self._build_text_widget(trace, wrap="none", height=12)
 
         self._refresh_category_choices()
 
     def _build_merchant_mapping_tab(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook, padding=8)
-        notebook.add(frame, text="Merchant Mapping")
+        frame = self._create_scrollable_tab(notebook, "Merchant Mapping")
 
         filters = ttk.LabelFrame(frame, text="Search", padding=8)
         filters.pack(fill="x")
@@ -436,8 +514,10 @@ class FinanceApp:
             row=0, column=5, sticky="w", padx=(8, 0)
         )
 
-        self.merchant_mapping_tree = ttk.Treeview(
-            frame,
+        table_frame = ttk.Frame(frame)
+        table_frame.pack(fill="both", expand=True, pady=(8, 8))
+        self.merchant_mapping_tree = self._build_treeview_with_scrollbars(
+            table_frame,
             columns=self._MERCHANT_MAPPING_COLUMNS,
             show="headings",
             height=14,
@@ -459,7 +539,6 @@ class FinanceApp:
                 command=(lambda selected_column=column: self._sort_merchant_mappings_by(selected_column)),
             )
             self.merchant_mapping_tree.column(column, width=width, stretch=True, anchor="w")
-        self.merchant_mapping_tree.pack(fill="both", expand=True, pady=(8, 8))
         self.merchant_mapping_tree.bind("<<TreeviewSelect>>", lambda _: self._on_merchant_mapping_selection())
 
         editor = ttk.LabelFrame(frame, text="Mapping Editor", padding=8)
@@ -490,11 +569,12 @@ class FinanceApp:
         )
 
     def _build_rules_tab(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook, padding=8)
-        notebook.add(frame, text="Rules")
+        frame = self._create_scrollable_tab(notebook, "Rules")
 
-        self.rules_tree = ttk.Treeview(
-            frame,
+        table_frame = ttk.Frame(frame)
+        table_frame.pack(fill="both", expand=True)
+        self.rules_tree = self._build_treeview_with_scrollbars(
+            table_frame,
             columns=("rule_id", "name", "priority", "enabled", "source", "category", "subcategory", "confidence", "conditions"),
             show="headings",
             height=12,
@@ -512,7 +592,6 @@ class FinanceApp:
         }.items():
             self.rules_tree.heading(column, text=column)
             self.rules_tree.column(column, width=width, stretch=True)
-        self.rules_tree.pack(fill="both", expand=True)
         self.rules_tree.bind("<<TreeviewSelect>>", lambda _: self._on_rule_selection())
 
         editor = ttk.LabelFrame(frame, text="Rule Editor", padding=8)
@@ -707,6 +786,29 @@ class FinanceApp:
             self.current_result,
             status_message=f"Processed {self.current_result.batch.batch_date} into {self.current_result.output_directory}",
         )
+
+    def _export_validation_workbook(self) -> None:
+        if self.current_result is not None:
+            account_id = self.current_result.historical_import_result.account.account_id
+            batch_date = self.current_result.batch.batch_date
+        else:
+            selected_batch = self.batch_lookup.get(self.selected_batch.get())
+            if selected_batch is None:
+                messagebox.showerror("Missing batch", "Please select a valid batch first.")
+                return
+            account_id = None
+            batch_date = selected_batch.batch_date
+        target_path = self.bank_root / "output" / batch_date / "financial_validation_report.xlsx"
+        try:
+            generated_path = generate_financial_validation_report(
+                self.bank_root,
+                target_path,
+                account_id=account_id,
+            )
+        except Exception as exc:  # pragma: no cover
+            messagebox.showerror("Export failed", str(exc))
+            return
+        self.summary_var.set(f"Validation workbook exported to {generated_path}")
 
     def _populate_transactions(self, result) -> None:
         self.transaction_tree.delete(*self.transaction_tree.get_children())

@@ -16,6 +16,7 @@ from finance_mvp.domain.models import (
 )
 from finance_mvp.historical.repository import HistoricalLedgerRepository
 from finance_mvp.historical.semantics import classify_historical_transaction, summarize_monthly_account
+from finance_mvp.reporting.validation_workbook import export_financial_validation_workbook
 
 LEGACY_FINGERPRINT_VERSION = "v1"
 STABLE_FINGERPRINT_VERSION = "v2"
@@ -298,6 +299,15 @@ def list_financial_semantics(
             }
         )
     return tuple(payload)
+
+
+def generate_financial_validation_report(
+    bank_root: Path,
+    output_path: Path,
+    *,
+    account_id: int | None = None,
+) -> Path:
+    return export_financial_validation_workbook(bank_root, output_path, account_id=account_id)
 
 
 def build_transaction_fingerprint(
