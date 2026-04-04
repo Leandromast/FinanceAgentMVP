@@ -14,8 +14,12 @@ from finance_mvp.categorization.diagnostics import (
 from finance_mvp.categorization.repository import CategorizationRepository
 from finance_mvp.categorization.rule_engine import match_rule
 from finance_mvp.categorization.web_enrichment import build_default_web_enricher
-from finance_mvp.historical.service import generate_financial_validation_report, list_import_history
-from finance_mvp.historical.service import list_monthly_account_summaries
+from finance_mvp.historical.service import (
+    generate_financial_validation_report,
+    get_financial_validation_report_path,
+    list_import_history,
+    list_monthly_account_summaries,
+)
 from finance_mvp.categorization.services import (
     apply_category_to_similar_transactions,
     create_rule_from_manual_correction,
@@ -798,7 +802,7 @@ class FinanceApp:
                 return
             account_id = None
             batch_date = selected_batch.batch_date
-        target_path = self.bank_root / "output" / batch_date / "financial_validation_report.xlsx"
+        target_path = get_financial_validation_report_path(self.bank_root, batch_date=batch_date)
         try:
             generated_path = generate_financial_validation_report(
                 self.bank_root,

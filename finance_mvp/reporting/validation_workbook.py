@@ -64,7 +64,7 @@ def _build_validation_workbook(
     sheets = (
         _build_import_history_sheet(import_history, account_display_by_id),
         _build_historical_transactions_sheet(historical_rows, account_display_by_id, semantics_by_transaction_id),
-        _build_monthly_summary_sheet(monthly_summary_rows, account_display_by_id),
+        _build_monthly_summary_sheet(monthly_summary_rows),
         _build_monthly_category_summary_sheet(historical_rows, semantics_by_transaction_id),
         _build_validation_diagnostics_sheet(import_history, historical_rows, semantics_by_transaction_id),
     )
@@ -159,14 +159,12 @@ def _build_historical_transactions_sheet(
     )
 
 
-def _build_monthly_summary_sheet(monthly_summary_rows, account_display_by_id: dict[int, str]) -> WorkbookSheet:
+def _build_monthly_summary_sheet(monthly_summary_rows) -> WorkbookSheet:
     rows = []
     for row in monthly_summary_rows:
-        current_account_id = int(row["account_id"])
         rows.append(
             (
                 row["month"] or "",
-                account_display_by_id.get(current_account_id) or row["iban"] or row["account_number"] or row["account_key"],
                 row["total_income"] or "0.00",
                 row["total_expense"] or "0.00",
                 row["total_transfers"] or "0.00",
@@ -182,7 +180,6 @@ def _build_monthly_summary_sheet(monthly_summary_rows, account_display_by_id: di
         name="Monthly Summary",
         headers=(
             "month",
-            "account",
             "total_income",
             "total_expense",
             "total_transfers",
@@ -202,16 +199,13 @@ def _build_monthly_category_summary_sheet(historical_rows, semantics_by_transact
         lambda: {"amount": Decimal("0.00"), "transaction_count": 0}
     )
     for _account_id, row in historical_rows:
-        semantics = semantics_by_transaction_id.get(int(row["historical_transaction_id"]))
-        if semantics is None or semantics["financial_role"] != "expense":
-            continue
         month = _resolve_month(row)
         if month is None:
             continue
         category = str(row["category"] or "Uncategorized")
         subcategory = str(row["subcategory"] or "")
         bucket = grouped[(month, category, subcategory)]
-        bucket["amount"] += abs(_as_decimal(row["signed_amount"]))
+        bucket["amount"] += _as_decimal(row["signed_amount"])
         bucket["transaction_count"] += 1
 
     rows = []

@@ -6,8 +6,13 @@ import unittest
 from datetime import date
 from pathlib import Path
 from zipfile import ZipFile
+from xml.etree import ElementTree
 
-from finance_mvp.historical.service import generate_financial_validation_report, persist_historical_ledger
+from finance_mvp.historical.service import (
+    generate_financial_validation_report,
+    get_financial_validation_report_path,
+    persist_historical_ledger,
+)
 from tests.support import repo_scratch_dir
 from tests.test_historical_ledger import make_assignment, make_result, make_transaction, with_categorization
 
@@ -44,6 +49,71 @@ class ValidationWorkbookTests(unittest.TestCase):
                 sheet_names,
             )
 
+    def test_workbook_contains_required_headers(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            result = self._seed_historical_data(tmpdir)
+            output_path = tmpdir / "output" / result.batch.batch_date / "financial_validation_report.xlsx"
+
+            generated_path = generate_financial_validation_report(tmpdir, output_path, account_id=1)
+
+            with ZipFile(generated_path) as workbook:
+                self.assertEqual(
+                    [
+                        "batch_date",
+                        "account",
+                        "csv_file",
+                        "pdf_file",
+                        "period_start",
+                        "period_end",
+                        "inserted_transactions",
+                        "duplicate_transactions",
+                        "overlap_status",
+                        "import_timestamp",
+                    ],
+                    self._sheet_headers(workbook, 1),
+                )
+                self.assertEqual(
+                    [
+                        "account",
+                        "batch_date",
+                        "source_row_number",
+                        "booking_date",
+                        "value_date",
+                        "trade_date",
+                        "signed_amount",
+                        "running_balance",
+                        "row_type",
+                        "canonical_merchant",
+                        "category",
+                        "subcategory",
+                        "category_source",
+                        "financial_role",
+                        "planning_role",
+                        "semantic_source",
+                    ],
+                    self._sheet_headers(workbook, 2),
+                )
+                self.assertEqual(
+                    [
+                        "month",
+                        "total_income",
+                        "total_expense",
+                        "total_transfers",
+                        "total_credit_card_payments",
+                        "total_investments",
+                        "total_fees",
+                        "total_taxes",
+                        "total_cash_withdrawals",
+                        "net_operating_cashflow",
+                    ],
+                    self._sheet_headers(workbook, 3),
+                )
+                self.assertEqual(
+                    ["month", "category", "subcategory", "amount", "transaction_count"],
+                    self._sheet_headers(workbook, 4),
+                )
+                self.assertEqual(["metric", "value"], self._sheet_headers(workbook, 5))
+
     def test_export_does_not_alter_stored_data_or_immutable_fields(self) -> None:
         with repo_scratch_dir() as tmpdir:
             result = self._seed_historical_data(tmpdir)
@@ -60,6 +130,37 @@ class ValidationWorkbookTests(unittest.TestCase):
             self.assertEqual(before["row_type"], after["row_type"])
             self.assertEqual(before["reconciliation_status"], after["reconciliation_status"])
             self.assertEqual(before["reconciliation_difference"], after["reconciliation_difference"])
+
+    def test_default_validation_report_path_uses_latest_import_batch(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            older = with_categorization(
+                make_result(
+                    batch_date="20260331",
+                    transactions=(make_transaction(1, "Salary March", "4000.00", "5000.00", booking_date=date(2026, 3, 31)),),
+                    period_from=date(2026, 3, 1),
+                    period_until=date(2026, 3, 31),
+                ),
+                (
+                    make_assignment(
+                        make_transaction(1, "Salary March", "4000.00", "5000.00", booking_date=date(2026, 3, 31)),
+                        canonical_merchant="Employer AG",
+                        payment_type="bank_transfer",
+                        transaction_key="salary-march",
+                        category="Income",
+                        subcategory="Salary",
+                    ),
+                ),
+            )
+            persist_historical_ledger(older, tmpdir)
+
+            latest = self._seed_historical_data(tmpdir)
+
+            path = get_financial_validation_report_path(tmpdir)
+
+            self.assertEqual(
+                tmpdir / "output" / latest.batch.batch_date / "financial_validation_report.xlsx",
+                path,
+            )
 
     @staticmethod
     def _seed_historical_data(tmpdir: Path):
@@ -143,6 +244,24 @@ class ValidationWorkbookTests(unittest.TestCase):
             "reconciliation_status": row["reconciliation_status"],
             "reconciliation_difference": row["reconciliation_difference"],
         }
+
+    @staticmethod
+    def _sheet_headers(workbook: ZipFile, sheet_index: int) -> list[str]:
+        xml = workbook.read(f"xl/worksheets/sheet{sheet_index}.xml")
+        root = ElementTree.fromstring(xml)
+        namespace = {"main": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        row = root.find("main:sheetData/main:row", namespace)
+        if row is None:
+            return []
+        headers: list[str] = []
+        for cell in row.findall("main:c", namespace):
+            inline = cell.find("main:is/main:t", namespace)
+            if inline is not None:
+                headers.append(inline.text or "")
+                continue
+            value = cell.find("main:v", namespace)
+            headers.append("" if value is None else value.text or "")
+        return headers
 
 
 if __name__ == "__main__":

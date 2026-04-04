@@ -310,6 +310,20 @@ def generate_financial_validation_report(
     return export_financial_validation_workbook(bank_root, output_path, account_id=account_id)
 
 
+def get_financial_validation_report_path(
+    bank_root: Path,
+    *,
+    batch_date: str | None = None,
+) -> Path:
+    if batch_date:
+        target_batch_date = batch_date
+    else:
+        repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+        import_history = repository.list_import_history()
+        target_batch_date = str(import_history[0]["batch_date"]) if import_history else "latest_run"
+    return bank_root / "output" / target_batch_date / "financial_validation_report.xlsx"
+
+
 def build_transaction_fingerprint(
     account: HistoricalAccount,
     transaction,

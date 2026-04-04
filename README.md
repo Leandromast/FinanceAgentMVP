@@ -90,6 +90,7 @@ Phase 3.5 still does not include:
   - `bank/output/YYYYMMDD/financial_semantics_report.json`
   - `bank/output/YYYYMMDD/monthly_summary.json`
   - `bank/output/YYYYMMDD/monthly_category_summary.csv`
+  - `bank/output/YYYYMMDD/financial_validation_report.xlsx`
 
 ## Categorization model
 
@@ -382,6 +383,19 @@ Process the latest batch without the UI:
 
 ```powershell
 python main.py --no-ui
+```
+
+Export the current historical-ledger validation workbook without changing stored data:
+
+```powershell
+python main.py --export-validation-workbook
+```
+
+The workbook is written to `bank/output/<latest_batch_or_run>/financial_validation_report.xlsx` by default. You can also target a specific output folder name or path:
+
+```powershell
+python main.py --export-validation-workbook --batch-date 20260430
+python main.py --export-validation-workbook --validation-output bank/output/20260430/financial_validation_report.xlsx
 ```
 
 Optional environment settings for the default live lookup path:
