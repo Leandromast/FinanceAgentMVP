@@ -1,0 +1,16 @@
+{
+  "issuer_name": "Swisscard",
+  "statement_key": "202603_SCinvoice_test_20260304",
+  "pdf_statement_total_amount": null,
+  "csv_statement_total_amount": "95.00",
+  "pdf_previous_balance": null,
+  "csv_previous_balance": "0.00",
+  "pdf_payment_amount": null,
+  "csv_payment_amount": "0.00",
+  "pdf_new_transactions_total": null,
+  "csv_new_transactions_total": "95.00",
+  "pdf_row_count_hint": null,
+  "csv_row_count": 1,
+  "row_type_counts": {},
+  "cardholder_counts": {}
+}

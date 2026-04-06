@@ -167,7 +167,9 @@ class SafeDuckDuckGoMerchantLookupProvider:
         if payload is None:
             return None
         business_text, website = _extract_business_context(payload)
-        category_match = _classify_business_text(" ".join(part for part in (query, business_text, website) if part))
+        category_match = _classification_override_for_heading(str(payload.get("Heading", "") or ""))
+        if category_match is None:
+            category_match = _classify_business_text(" ".join(part for part in (query, business_text, website) if part))
         if category_match is None:
             return None
         category, subcategory, business_type, confidence = category_match
@@ -285,7 +287,9 @@ class SafeDuckDuckGoMerchantLookupProvider:
 
         business_text, website = _extract_business_context(payload)
         trace["raw_provider_result"] = _summarize_payload(payload)
-        category_match = _classify_business_text(" ".join(part for part in (query, business_text, website) if part))
+        category_match = _classification_override_for_heading(str(payload.get("Heading", "") or ""))
+        if category_match is None:
+            category_match = _classify_business_text(" ".join(part for part in (query, business_text, website) if part))
         if category_match is None:
             trace["provider_reason"] = "Provider returned content, but classification did not match a supported category."
             trace["failure_category"] = "classification_miss"
@@ -480,8 +484,10 @@ def describe_search_query_normalization(raw_description: str) -> dict[str, objec
     merchant_parts = [
         part.strip() for part in re.split(r"[;,]", without_payment_noise_with_location) if part.strip()
     ]
-    merchant_name = _clean_search_component(merchant_parts[0] if merchant_parts else without_payment_noise)
+    merchant_name = _normalize_merchant_query(merchant_parts[0] if merchant_parts else without_payment_noise)
     location_parts = [_clean_search_component(part) for part in merchant_parts[1:]]
+    if _brand_query_override(without_payment_noise_with_location):
+        location_parts = []
     location = _normalize_location_hint(location_parts)
     query = " ".join(part for part in (merchant_name, location) if part).strip()
     return {
@@ -505,6 +511,30 @@ def _clean_search_component(value: str) -> str:
     cleaned = re.sub(r"\bst\b", "Saint", cleaned, flags=re.IGNORECASE)
     cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
+
+
+def _normalize_merchant_query(value: str) -> str:
+    override = _brand_query_override(value)
+    if override:
+        return override
+    return _clean_search_component(value)
+
+
+def _brand_query_override(value: str) -> str:
+    lowered = value.lower()
+    if "drinks of the world" in lowered:
+        return "Drinks of the World"
+    if "puregym" in lowered:
+        return "PureGym"
+    if "uber eats" in lowered:
+        return "Uber Eats"
+    if "uber" in lowered:
+        return "Uber"
+    if "mobility" in lowered:
+        return "Mobility"
+    if "denner" in lowered:
+        return "Denner"
+    return ""
 
 
 def _normalize_location_hint(parts: list[str]) -> str:
@@ -581,6 +611,15 @@ def _extract_business_context(payload: dict[str, object]) -> tuple[str, str]:
     return (" ".join(text_parts), website)
 
 
+def _classification_override_for_heading(heading: str) -> tuple[str, str, str, Decimal] | None:
+    normalized = heading.strip().lower()
+    if normalized == "uber":
+        return ("Transport", "Public Transport", "transport", Decimal("0.84"))
+    if normalized == "uber eats":
+        return ("Dining", "", "food_delivery", Decimal("0.84"))
+    return None
+
+
 def _summarize_payload(payload: dict[str, object]) -> dict[str, Any]:
     business_text, website = _extract_business_context(payload)
     return {
@@ -594,6 +633,10 @@ def _summarize_payload(payload: dict[str, object]) -> dict[str, Any]:
 def _classify_business_text(text: str) -> tuple[str, str, str, Decimal] | None:
     normalized = text.lower()
     keyword_map: tuple[tuple[tuple[str, ...], tuple[str, str, str, Decimal]], ...] = (
+        (
+            ("food delivery", "delivery platform", "takeaway", "grubhub", "doordash", "deliveroo", "just eat"),
+            ("Dining", "", "food_delivery", Decimal("0.84")),
+        ),
         (
             ("grocery", "supermarket", "food retailer", "migros", "coop", "lidl", "aldi"),
             ("Groceries", "", "grocery_retailer", Decimal("0.84")),

@@ -1,0 +1,17 @@
+{
+  "statement_id": 37,
+  "import_run_id": 157,
+  "processing_status": "completed",
+  "duplicate_status": "full_duplicate_statement",
+  "total_rows": 74,
+  "inserted_transactions": 0,
+  "duplicate_transactions": 74,
+  "overlap_summary": {
+    "duplicate_statement_detected": true,
+    "overlap_type": "full_duplicate_statement",
+    "duplicate_rows_detected": 74,
+    "inserted_rows": 0,
+    "has_prior_history": true,
+    "statement_key": "202601_SCinvoice_40007633163_20260104"
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "statement": "202507_UBSCCinvoice",
+  "metadata": {
+    "statement_key": "202507_UBSCCinvoice_0000700027861090_20250708",
+    "period_key": "202507",
+    "issuer_code": "UBSCCinvoice",
+    "issuer_name": "UBS Credit Cards",
+    "source_format": "ubs_credit_card_csv_v1",
+    "statement_period_start": "2025-06-11",
+    "statement_period_end": "2025-07-08",
+    "statement_date": "2025-07-08",
+    "due_date": null,
+    "debit_date": "2025-07-30",
+    "account_holder": "LEANDRO DE SOUZA MASTANTUONO",
+    "account_number": "0000 7000 2786 1090",
+    "card_account_identifier": "0000 7000 2786 1090",
+    "card_product": "UBS Visa Card Platinum",
+    "currency": "CHF",
+    "previous_balance": "0.00",
+    "payment_amount": "0.00",
+    "new_transactions_total": "75.10",
+    "statement_total_amount": "75.10",
+    "spending_limit": null,
+    "minimum_payment": null,
+    "cardholder_totals": [
+      {
+        "cardholder_name": "LEANDRO DE SOUZA MASTANTUONO",
+        "amount": "75.10"
+      }
+    ]
+  },
+  "pdf_audit": {
+    "issuer_name": "UBS Credit Cards",
+    "page_count": 2,
+    "extracted_text_characters": 2571,
+    "statement_period_start": "2025-06-11",
+    "statement_period_end": "2025-07-08",
+    "statement_date": "2025-07-08",
+    "due_date": null,
+    "debit_date": "2025-07-30",
+    "account_holder": "LEANDRO DE SOUZA MASTANTUONO",
+    "account_number": "0000 7000 2786 1090",
+    "card_account_identifier": "0000 7000 2786 1090",
+    "card_product": "UBS Visa Card Platinum",
+    "currency": "CHF",
+    "previous_balance": "0.00",
+    "payment_amount": null,
+    "new_transactions_total": null,
+    "statement_total_amount": "75.10",
+    "minimum_payment": null,
+    "cardholder_totals": [
+      {
+        "cardholder_name": "LEANDRO DE SOUZA MASTANTUONO",
+        "amount": "75.10"
+      }
+    ]
+  },
+  "document_comparison": {
+    "issuer_name": "UBS Credit Cards",
+    "statement_key": "202507_UBSCCinvoice_0000700027861090_20250708",
+    "pdf_statement_total_amount": "75.10",
+    "csv_statement_total_amount": "75.10",
+    "pdf_previous_balance": "0.00",
+    "csv_previous_balance": "0.00",
+    "pdf_payment_amount": null,
+    "csv_payment_amount": "0.00",
+    "pdf_new_transactions_total": null,
+    "csv_new_transactions_total": "75.10",
+    "pdf_row_count_hint": null,
+    "csv_row_count": 6,
+    "row_type_counts": {
+      "opening_balance": 1,
+      "purchase": 5
+    },
+    "cardholder_counts": {
+      "LEANDRO DE": 5
+    }
+  },
+  "import_result": {
+    "statement_id": 7,
+    "import_run_id": 146,
+    "processing_status": "completed",
+    "duplicate_status": "full_duplicate_statement",
+    "total_rows": 6,
+    "inserted_transactions": 0,
+    "duplicate_transactions": 6,
+    "overlap_summary": {
+      "duplicate_statement_detected": true,
+      "overlap_type": "full_duplicate_statement",
+      "duplicate_rows_detected": 6,
+      "inserted_rows": 0,
+      "has_prior_history": true,
+      "statement_key": "202507_UBSCCinvoice_0000700027861090_20250708"
+    }
+  },
+  "summary": {
+    "transaction_count": 6,
+    "row_type_counts": {
+      "opening_balance": 1,
+      "purchase": 5
+    },
+    "issuer_counts": {
+      "UBS Credit Cards": 6
+    },
+    "cardholder_counts": {
+      "LEANDRO DE": 5
+    }
+  }
+}

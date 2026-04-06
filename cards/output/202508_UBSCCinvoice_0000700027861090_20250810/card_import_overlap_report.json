@@ -1,0 +1,17 @@
+{
+  "statement_id": 19,
+  "import_run_id": 148,
+  "processing_status": "completed",
+  "duplicate_status": "full_duplicate_statement",
+  "total_rows": 40,
+  "inserted_transactions": 0,
+  "duplicate_transactions": 40,
+  "overlap_summary": {
+    "duplicate_statement_detected": true,
+    "overlap_type": "full_duplicate_statement",
+    "duplicate_rows_detected": 40,
+    "inserted_rows": 0,
+    "has_prior_history": true,
+    "statement_key": "202508_UBSCCinvoice_0000700027861090_20250810"
+  }
+}

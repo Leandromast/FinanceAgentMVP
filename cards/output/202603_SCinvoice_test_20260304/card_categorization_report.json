@@ -1,0 +1,40 @@
+{
+  "statement": "202603_SCinvoice_test_20260304",
+  "database_path": "C:/Users/Administrator/Desktop/FinanceAgentMVP/tests/_scratch/454cadeaacb148a3b42fe8f4e7f2aed9/card_categorization.sqlite3",
+  "summary": {
+    "total_rows": 1,
+    "eligible_rows": 1,
+    "excluded_rows": 0,
+    "uncategorized_rows": 0,
+    "source_counts": {
+      "merchant_mapping": 1
+    }
+  },
+  "top_uncategorized": [],
+  "rows": [
+    {
+      "transaction_key": "d0369c7a39b5f7da8801bbb1",
+      "issuer": "Swisscard",
+      "statement_key": "202603_SCinvoice_test_20260304",
+      "cardholder_name": "",
+      "booking_date": "2026-03-01",
+      "transaction_date": "2026-03-01",
+      "description": "PureGym AG Volketswil CHE",
+      "raw_description": "PureGym AG Volketswil CHE",
+      "amount": "95.00",
+      "signed_amount": "-95.00",
+      "currency": "CHF",
+      "row_type": "purchase",
+      "canonical_merchant": "PureGym AG",
+      "payment_type": "card",
+      "category": "Health",
+      "subcategory": "",
+      "category_confidence": "0.88",
+      "categorization_source": "merchant_mapping",
+      "categorization_reason": "Merchant mapping: PureGym AG",
+      "eligible_for_categorization": true,
+      "excluded_from_normal_spending": false,
+      "needs_review": false
+    }
+  ]
+}

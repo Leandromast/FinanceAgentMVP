@@ -1,0 +1,37 @@
+[
+  {
+    "category": "reconciliation",
+    "severity": "high",
+    "source_row_number": 11,
+    "transaction_number": "txn_005",
+    "message": "Running balance differs from expected value by CHF 0.05 after card settlement row."
+  },
+  {
+    "category": "document_comparison",
+    "severity": "warning",
+    "source_row_number": 11,
+    "transaction_number": "txn_005",
+    "message": "CSV closing trajectory and PDF visible balance diverge on statement page 3."
+  },
+  {
+    "category": "categorization",
+    "severity": "warning",
+    "source_row_number": 8,
+    "transaction_number": "txn_004",
+    "message": "Merchant match is plausible but category confidence remains below manual-review threshold."
+  },
+  {
+    "category": "historical_overlap",
+    "severity": "warning",
+    "source_row_number": 11,
+    "transaction_number": "txn_005",
+    "message": "Card settlement resembles a row imported in the previous batch and should remain auditable."
+  },
+  {
+    "category": "statement_structure",
+    "severity": "info",
+    "source_row_number": 1,
+    "transaction_number": "txn_001",
+    "message": "Opening balance row preserved and excluded from income and expense analytics."
+  }
+]

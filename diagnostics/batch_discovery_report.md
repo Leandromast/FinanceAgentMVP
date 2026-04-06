@@ -1,6 +1,6 @@
 # Batch Discovery Report
 
-- Configured bank root: `bank`
+- Configured bank root: `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank`
 - Resolved bank root: `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank`
 - Latest valid batch: `20260404`
 - Valid batch count: `2`
@@ -21,8 +21,8 @@
 - `20260404transactions.pdf` -> batch `20260404` (pdf)
 
 ## Batches Considered Valid
-- `20260404` -> CSV `bank\20260404transactions.csv` | PDF `bank\20260404transactions.pdf`
-- `20260403` -> CSV `bank\20260403transactions.csv` | PDF `bank\20260403transactions.pdf`
+- `20260404` -> CSV `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank\20260404transactions.csv` | PDF `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank\20260404transactions.pdf`
+- `20260403` -> CSV `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank\20260403transactions.csv` | PDF `C:\Users\Administrator\Desktop\FinanceAgentMVP\bank\20260403transactions.pdf`
 
 ## Files Ignored And Why
 - `categorization.sqlite3` -> Ignored because the filename does not match YYYYMMDDtransactions.csv or YYYYMMDDtransactions.pdf

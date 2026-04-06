@@ -1,0 +1,53 @@
+[
+  {
+    "month": "2026-01",
+    "income": 8240.0,
+    "expense": 5125.4,
+    "transfers": 1320.0,
+    "credit_card_payments": 1760.0,
+    "investments": 850.0,
+    "fees": 12.0,
+    "taxes": 420.0,
+    "cash_withdrawals": 200.0,
+    "net_operating_cashflow": 3114.6,
+    "top_categories": [
+      { "category": "Housing", "total": 2200.0 },
+      { "category": "Groceries", "total": 820.5 },
+      { "category": "Transport", "total": 360.7 }
+    ]
+  },
+  {
+    "month": "2026-02",
+    "income": 8240.0,
+    "expense": 5472.1,
+    "transfers": 1450.0,
+    "credit_card_payments": 1820.0,
+    "investments": 850.0,
+    "fees": 16.0,
+    "taxes": 420.0,
+    "cash_withdrawals": 200.0,
+    "net_operating_cashflow": 2767.9,
+    "top_categories": [
+      { "category": "Housing", "total": 2200.0 },
+      { "category": "Groceries", "total": 930.8 },
+      { "category": "Health", "total": 410.0 }
+    ]
+  },
+  {
+    "month": "2026-03",
+    "income": 8240.0,
+    "expense": 5630.9,
+    "transfers": 1500.0,
+    "credit_card_payments": 1840.0,
+    "investments": 850.0,
+    "fees": 22.5,
+    "taxes": 420.0,
+    "cash_withdrawals": 200.0,
+    "net_operating_cashflow": 2609.1,
+    "top_categories": [
+      { "category": "Housing", "total": 2200.0 },
+      { "category": "Groceries", "total": 1010.4 },
+      { "category": "Utilities", "total": 320.2 }
+    ]
+  }
+]

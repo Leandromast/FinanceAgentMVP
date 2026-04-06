@@ -1,0 +1,18 @@
+Statement: 202603_SCinvoice_test_20260304
+CSV: cards\202603_SCinvoice.csv
+PDF: cards\202603_SCinvoice.pdf
+Issuer: Swisscard
+Statement period: 2026-02-01 to 2026-03-04
+Statement date: 2026-03-04
+Due date: 2026-03-20
+Account holder: Test Holder
+Account identifier: 40007633163
+Card product: Swiss Miles & More Gold
+Currency: CHF
+CSV rows: 1
+Inserted transactions: 1
+Duplicate transactions: 0
+Duplicate status: ingested
+
+Row type counts:
+  purchase: 1

@@ -1,0 +1,44 @@
+[
+  {
+    "batch_id": "20260404",
+    "matched_account": "UBS Joint CHF Account",
+    "statement_period": "2026-03-01 to 2026-03-31",
+    "inserted_rows": 126,
+    "skipped_duplicates": 2,
+    "overlap_status": "possible",
+    "processing_status": "warning",
+    "latest_artifacts": [
+      "normalized_transactions.csv",
+      "reconciliation_report.json",
+      "financial_validation_report.xlsx"
+    ]
+  },
+  {
+    "batch_id": "20260403",
+    "matched_account": "UBS Joint CHF Account",
+    "statement_period": "2026-02-01 to 2026-02-28",
+    "inserted_rows": 118,
+    "skipped_duplicates": 0,
+    "overlap_status": "none",
+    "processing_status": "reconciled",
+    "latest_artifacts": [
+      "audit_summary.txt",
+      "document_comparison.json",
+      "monthly_summary.json"
+    ]
+  },
+  {
+    "batch_id": "20260301",
+    "matched_account": "UBS Joint CHF Account",
+    "statement_period": "2026-01-01 to 2026-01-31",
+    "inserted_rows": 132,
+    "skipped_duplicates": 1,
+    "overlap_status": "detected",
+    "processing_status": "warning",
+    "latest_artifacts": [
+      "historical_import_report.json",
+      "import_overlap_report.json",
+      "semantic_review_candidates.csv"
+    ]
+  }
+]

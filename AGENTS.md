@@ -517,5 +517,210 @@ The workbook should help validate:
 - category summaries
 - diagnostics/coverage
 
+## Persistence / Database Guardrails
 
+This project is not in a database rewrite phase. Persistence changes must be conservative, additive, and backward-compatible.
 
+### Core principles
+
+- Keep raw bank CSV/PDF files as file-based inputs and audit trail.
+- Keep human-facing exports (validation workbook, review CSVs, diagnostics) file-based unless explicitly promoted later.
+- Treat SQLite as the operational source of truth for durable derived state.
+- Do not replace SQLite.
+- Do not introduce PostgreSQL, server infrastructure, or broad persistence refactors in this phase.
+
+### What must be preserved
+
+- Do not change reconciliation behavior.
+- Do not change parsing behavior.
+- Do not change categorization behavior.
+- Do not change historical deduplication behavior.
+- Do not change semantic role assignment behavior unless the task explicitly requires it.
+- Do not break existing CLI flows, workbook exports, or CSV review flows.
+
+### Schema and migration rules
+
+- No schema change without an explicit migration step.
+- Migrations must be additive and backward-compatible.
+- Avoid destructive changes, renames, or table removals unless explicitly requested.
+- Prefer introducing new tables or nullable/additive columns over rewriting existing structures.
+- Any backfill must be deterministic, documented, and low-risk.
+- If backfill assumptions are uncertain, do not backfill automatically; document the gap instead.
+
+### Persistence decision rule
+
+Only promote a dataset to SQLite when all of the following are true:
+1. it represents operational state the system should remember across runs,
+2. it materially affects future financial behavior, review workflow, or product logic,
+3. it should not depend on reopening a generated export file.
+
+### Review workflow persistence rule
+
+For semantic review work:
+- Persist workflow state and governance, not every diagnostic artifact.
+- CSV review files may remain as human work surfaces.
+- Review lifecycle state, provenance, and decision history are valid SQLite candidates.
+- Diagnostic rankings and temporary review exports should remain derived unless explicitly promoted.
+
+### Implementation style
+
+- Make the smallest useful change possible.
+- Reuse existing repository/service patterns.
+- Preserve current behavior first; strengthen persistence second.
+- Prefer one small migration at a time.
+- Do not combine persistence upgrades with UI redesign, reporting refactors, or semantic logic changes in the same step.
+
+### Validation requirements for persistence work
+
+Before and after persistence-related changes:
+- run targeted tests for the touched area,
+- run full pytest,
+- validate the relevant CLI flow if one exists,
+- verify that existing exports still work,
+- document any new table, migration, and backfill behavior.
+
+### Definition of done for persistence changes
+
+A persistence change is only complete when:
+- runtime behavior remains intact unless explicitly requested otherwise,
+- the migration is additive and documented,
+- tests pass,
+- existing review/export flows still work,
+- the new persisted state is clearly explained in code and/or README.
+
+## Phase 4 – Credit Card Ingestion Foundation
+
+### Goal
+
+Build the first additive credit-card ingestion foundation using files under `cards/`, without disturbing the existing bank-account pipeline or current financial outputs.
+
+### Folder convention
+
+- `bank/` remains the root for bank account statements.
+- `cards/` is the root for credit card statements.
+- Credit card statements follow the same project philosophy as bank ingestion:
+  - CSV is the canonical ingestion source
+  - PDF is the audit / validation source
+
+Expected examples:
+- `cards/YYYYMM_SCinvoice.csv`
+- `cards/YYYYMM_SCinvoice.pdf`
+- `cards/YYYYMM_UBSCCinvoice.csv`
+- `cards/YYYYMM_UBSCCinvoice.pdf`
+
+### Supported statement families in v1
+
+Support only these statement families in this phase:
+
+1. Swisscard / Swiss Miles & More Gold / Swisscard AECS GmbH
+2. UBS credit card statements
+
+Important:
+- UBS statements may contain multiple cardholders under the same statement/account.
+- Preserve cardholder-level traceability.
+- Do not flatten away issuer / statement / cardholder distinctions.
+
+### Core implementation rules
+
+- Do not force card files into the existing bank ingestion logic.
+- Build card ingestion as a dedicated additive path.
+- Keep card data separate from bank-account data in this phase.
+- Do not create a unified bank + card ledger yet.
+- Do not solve card-to-bank settlement matching yet.
+- Do not attempt forecast or budget logic in this phase.
+- Do not change current bank monthly financial view behavior in this phase.
+
+### Card data modeling rules
+
+Card ingestion must distinguish clearly between:
+
+- statement metadata rows
+- settlement / payment rows
+- purchase / spend rows
+- refund rows
+- surcharge / fee rows
+- adjustment / miscellaneous rows
+
+Additional rules:
+- Do not treat statement-level payment/debit rows as purchase transactions.
+- Preserve issuer, statement, card product, card account, and cardholder context.
+- Preserve raw description and normalized description when possible.
+- Preserve enough source metadata for later auditability.
+
+### Persistence rules
+
+- Schema changes must be additive and backward-compatible.
+- Do not refactor existing bank tables.
+- Prefer a minimal dedicated persistence model for:
+  - card statements
+  - card transactions
+- Do not replace SQLite.
+- Do not introduce broad persistence redesign in this phase.
+- Do not merge card transactions into the current bank operational monthly view yet.
+
+### File pairing / discovery rules
+
+- Discover credit card statements from `cards/`.
+- Pair CSV and PDF conservatively by naming convention.
+- If a file pair is incomplete:
+  - do not fail silently
+  - either skip with a clear diagnostic or fail with a clear message, depending on repository conventions
+
+### Validation outputs
+
+Create additive normalized outputs for card ingestion, similar in spirit to bank ingestion, under a separate card output area.
+
+Examples:
+- `cards/output/<statement-key>/normalized_card_transactions.csv`
+- `cards/output/<statement-key>/card_statement_report.json`
+- `cards/output/<statement-key>/card_audit_summary.txt`
+- `cards/output/<statement-key>/card_document_comparison.json`
+
+Exact file set may vary, but outputs must be clear, auditable, and separate from bank outputs.
+
+### Testing and validation requirements
+
+Before and after card-ingestion changes:
+
+- run targeted tests for Swisscard parsing
+- run targeted tests for UBS parsing
+- run targeted tests for multi-cardholder UBS handling
+- run targeted tests for row-type classification
+- run targeted tests for file pairing/discovery
+- run full pytest
+- execute the card-ingestion CLI flow against real files in `cards/`
+
+Validation summary must include:
+- supported issuer formats detected
+- number of statements ingested
+- number of normalized transaction rows
+- row counts by issuer
+- row counts by row_type
+- UBS row counts by cardholder
+- output file paths generated
+- conservative limitations intentionally kept in v1
+
+### Non-goals for Phase 4
+
+- no unified bank + card financial view yet
+- no settlement matching yet
+- no double-counting resolution yet
+- no recurrence rewrite yet
+- no forecast yet
+- no budget yet
+- no desktop UI changes
+- no web UI work
+- no redesign of current bank ingestion behavior
+
+### Definition of done for Phase 4
+
+Phase 4 is complete when:
+
+- the project has a first additive credit-card ingestion path using `cards/`
+- Swisscard and UBS statement families are supported in v1
+- CSV remains canonical and PDF remains audit trail
+- issuer / statement / cardholder traceability is preserved
+- row types are classified conservatively
+- minimal useful card detail is persisted
+- normalized outputs are generated for validation
+- the existing bank-account pipeline remains untouched

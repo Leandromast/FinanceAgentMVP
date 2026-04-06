@@ -20,6 +20,7 @@ Phase 2 is an additive enrichment layer:
 - merchant mapping visibility and maintenance
 - recurring-payment heuristics
 - optional manual web enrichment traceability
+- explicit bank/card web suggestion review workflow with validation and rejection memory
 - SQLite-backed manual overrides, aliases, merchant mappings, and rules
 - a separate categorization review screen
 
@@ -57,12 +58,40 @@ Phase 3.5 adds financial semantics and monthly ledger summaries:
 - aggregates monthly history by financial meaning, not only by category
 - keeps transfers, card settlements, investments, fees, taxes, refunds, and cash withdrawals separate from normal spending
 - adds a Monthly Summary view, a Historical Transactions review view, and export files for semantic and monthly validation
+- adds a read-only semantic suspects diagnostic export plus a smaller semantic review-candidates export so manual review can start with the highest-risk semantic cases
 
 Phase 3.5 still does not include:
 
 - full forecast
 - full budget engine
 - full multi-card cash flow modeling
+
+Phase 4 adds the first additive credit-card ingestion foundation:
+
+- discovers supported statement pairs under `cards/`
+- supports Swisscard and UBS credit-card statement families
+- parses card CSVs as canonical transaction sources
+- parses matching PDFs as audit metadata sources
+- preserves issuer, statement, card, and cardholder traceability
+- stores card import history and deduplicated card transactions in `cards/cards.sqlite3`
+- writes normalized validation outputs under `cards/output/<statement-key>/`
+
+Phase 4B adds the first additive credit-card categorization foundation:
+
+- runs through an explicit `--categorize-cards` CLI flow
+- keeps card categorization separate from bank categorization state
+- reuses deterministic categorization ideas such as local rules, merchant mappings, and merchant normalization
+- preserves non-economic card row types such as `payment`, `opening_balance`, and `adjustment`
+- categorizes economic card rows such as `purchase`, `refund`, and `fee`
+- stores card categorization state in `cards/card_categorization.sqlite3`
+- writes categorized card outputs under `cards/output/<statement-key>/`
+
+Phase 4 still does not include:
+
+- bank/card settlement matching
+- a unified bank + card ledger
+- card budget or forecast logic
+- card UI changes
 
 ## Features
 
@@ -73,7 +102,12 @@ Phase 3.5 still does not include:
 - Normalizes transactions and preserves original CSV order
 - Reconciles running balances row by row, including opening balance rows
 - Categorizes reconciled transactions using deterministic rules, merchant mappings, recurring heuristics, optional cached web enrichment, and manual overrides
+- Generates additive bank/card web categorization suggestions for eligible uncategorized or low-confidence spend-like rows
+- Requires human validation before web suggestions become durable local categorization knowledge
+- Remembers rejected web suggestions so the same bad recommendation is not emitted repeatedly
 - Stores categorization state and historical ledger state in `bank/categorization.sqlite3`
+- Supports additive card ingestion under `cards/` using a separate `cards/cards.sqlite3` database
+- Supports additive card categorization under `cards/` using a separate `cards/card_categorization.sqlite3` database
 - Stores manual `financial_role` overrides locally and reapplies them after automatic semantic refreshes
 - Provides separate review views for reconciliation, categorization, and historical financial semantics
 - Provides a minimal read-only Import History view
@@ -88,12 +122,26 @@ Phase 3.5 still does not include:
   - `bank/output/YYYYMMDD/categorized_transactions.csv`
   - `bank/output/YYYYMMDD/categorization_rules_export.json`
   - `bank/output/YYYYMMDD/merchant_aliases_export.json`
+  - `bank/output/YYYYMMDD/categorization_review_queue.csv`
   - `bank/output/YYYYMMDD/historical_import_report.json`
   - `bank/output/YYYYMMDD/import_overlap_report.json`
   - `bank/output/YYYYMMDD/financial_semantics_report.json`
+  - `bank/output/YYYYMMDD/semantic_suspects.csv`
+  - `bank/output/YYYYMMDD/semantic_review_candidates.csv`
+  - `bank/output/YYYYMMDD/semantic_review_candidates_template.csv`
+  - `bank/output/YYYYMMDD/semantic_override_impact_report.md`
+  - `bank/output/YYYYMMDD/semantic_override_impact.csv`
   - `bank/output/YYYYMMDD/monthly_summary.json`
   - `bank/output/YYYYMMDD/monthly_category_summary.csv`
   - `bank/output/YYYYMMDD/financial_validation_report.xlsx`
+  - `cards/output/<statement-key>/normalized_card_transactions.csv`
+  - `cards/output/<statement-key>/card_statement_report.json`
+  - `cards/output/<statement-key>/card_audit_summary.txt`
+  - `cards/output/<statement-key>/card_document_comparison.json`
+  - `cards/output/<statement-key>/card_import_overlap_report.json`
+  - `cards/output/<statement-key>/categorized_card_transactions.csv`
+  - `cards/output/<statement-key>/card_categorization_report.json`
+  - `cards/output/<statement-key>/categorization_review_queue.csv`
 
 ## Portuguese UI and stable internals
 
@@ -145,7 +193,7 @@ Assignment priority:
 1. manual override
 2. local rule
 3. merchant mapping
-4. optional cached web enrichment, then manual live web enrichment for eligible low-confidence rows
+4. optional cached or live web suggestion generation for eligible uncategorized or low-confidence spend-like rows
 5. heuristic or uncategorized fallback
 
 Merchant alias normalization remains separate from categorization precedence. It helps normalize raw descriptions into a canonical merchant, and that canonical merchant can then be used by rules or merchant mappings.
@@ -175,6 +223,14 @@ Supported categorization sources include:
 - `web_enrichment`
 - `heuristic`
 - `uncategorized`
+
+Web suggestions are additive review artifacts, not final truth:
+
+- they are generated only after the local categorization path leaves a row uncategorized or low-confidence
+- they are limited to economically meaningful spend-like candidates and exclude structural, transfer, credit-card-payment, investment, and card settlement rows
+- they persist provider evidence, confidence, review status, and review note in SQLite
+- validated suggestions promote merchant aliases, merchant mappings, and a narrow exact-merchant rule when the merchant signal is stable enough
+- rejected suggestions are remembered so the same rejected lookup result is not proposed again blindly
 
 Source detail is human-readable and explains why a transaction landed in its category, for example `Rule: Swiss Rail SBB`, `Merchant mapping: SBB -> Transport/Public Transport`, or `Manual edit by user`.
 
@@ -308,6 +364,23 @@ Live web enrichment is optional and safe by default:
 - it fails safely when no provider is configured or the network is unavailable
 - the app continues to work fully offline without web enrichment
 
+The new CSV review workflow is explicit, automatic on normal runs, and separate from the desktop UI:
+
+- every normal bank run writes `bank/output/<batch>/categorization_review_queue.csv`
+- every normal card run writes `cards/output/<statement-key>/categorization_review_queue.csv`
+- the legacy filename `categorization_web_review_candidates.csv` is still mirrored for compatibility
+- reviewers edit `review_decision` and `review_note`
+- validated suggestions promote durable local knowledge instead of directly becoming final truth
+- rejected suggestions are stored and suppress repeated emission of the same rejected suggestion fingerprint
+
+Standard recurring loop:
+
+- run import and categorization
+- inspect the generated review queue CSV
+- mark rows as `validated`, `rejected`, or optionally `deferred`
+- apply the review CSV
+- rerun categorization and observe local knowledge reuse with fewer pending rows
+
 ## Persistence
 
 Categorization state is stored in a local SQLite database at `bank/categorization.sqlite3`.
@@ -320,6 +393,7 @@ Current tables:
 - `merchant_category_mappings`
 - `category_assignments`
 - `merchant_enrichment_cache`
+- `web_categorization_suggestions`
 - `accounts`
 - `import_batches`
 - `historical_transactions`
@@ -411,6 +485,75 @@ Net operating cashflow currently uses:
 
 It intentionally excludes transfers, credit card settlements, investments, and cash withdrawals from operating totals so those movements remain visible but do not distort the operating view.
 
+## Official monthly financial view
+
+The project now also exports an additive official monthly financial view from the current persisted historical transactions plus persisted semantic roles.
+
+This is a cash-flow and budget interpretation layer, not a schema redesign. It keeps the existing monthly summary intact and adds a separate file:
+
+- `bank/output/YYYYMMDD/monthly_financial_view.json`
+
+Each month row includes at least:
+
+- `month_key`
+- `transaction_count`
+- `structural_row_count`
+- `total_income`
+- `total_real_spending`
+- `total_transfer_in`
+- `total_transfer_out`
+- `total_credit_card_payments`
+- `total_investments`
+- `total_fees`
+- `total_taxes`
+- `total_refunds`
+- `net_cash_flow`
+- `net_spending`
+- `budget_relevant_spending`
+
+It also includes:
+
+- `total_cash_withdrawals`
+- `total_unknown_inflow`
+- `total_unknown_outflow`
+- `total_structural_inflow`
+- `total_structural_outflow`
+- `gross_cash_in`
+- `gross_cash_out`
+- `financial_role_counts`
+
+The policy is explicit and deterministic:
+
+- `income` counts as cash in
+- `expense` counts as real spending, net spending, and budget-relevant spending
+- `transfer` is split into `total_transfer_in` and `total_transfer_out` and is not treated as spending
+- `credit_card_payment` is treated as cash out settlement, not real spending
+- `investment` is treated as separate non-spending cash out
+- `fee` is tracked separately and included in `net_spending`, but not in `budget_relevant_spending`
+- `tax` is tracked separately and included in `net_spending`, but not in `budget_relevant_spending`
+- `refund` is tracked as explicit cash in and subtracts from both `net_spending` and `budget_relevant_spending`
+- `cash_withdrawal` is tracked separately as cash out, but not treated as budget-relevant spending
+- structural ledger rows such as opening balances, balance-brought-forward rows, and carry-forward lines are tracked separately and excluded from operational cash-flow and spending metrics
+
+Metric definitions:
+
+- `net_cash_flow` is the signed month change from operational persisted active historical transactions for that account-month; structural ledger initialization rows are excluded
+- `net_spending` is `real spending + fees + taxes - refunds`
+- `budget_relevant_spending` is `real spending - refunds`
+
+Export the monthly financial view without changing stored data:
+
+```powershell
+python main.py --export-monthly-financial-view
+```
+
+By default this writes `bank/output/<latest_batch_or_run>/monthly_financial_view.json`. You can also target a specific batch output folder or explicit path:
+
+```powershell
+python main.py --export-monthly-financial-view --batch-date 20260430
+python main.py --export-monthly-financial-view --monthly-financial-view-output bank/output/20260430/monthly_financial_view.json
+```
+
 ## Run
 
 Install the dependency:
@@ -425,11 +568,88 @@ Run the desktop UI:
 python main.py
 ```
 
+Run the new parallel operations desktop UI without replacing the legacy UI:
+
+```powershell
+python launch_operational_review.py
+```
+
+This additive screen is the manual-maintenance console. It reuses the existing bank and card services and focuses on:
+
+- operational overview across bank batches and card statements
+- combined bank/card transaction review with manual category, alias, group, and validation updates
+- suggestion queue review for bank and card web-categorization candidates
+- reconciliation and statement output inspection
+- recurrence and monthly ledger visibility
+- live rules and merchant-mapping visibility without removing the legacy rule editor
+
 Process the latest batch without the UI:
 
 ```powershell
 python main.py --no-ui
 ```
+
+List discovered credit-card statement pairs without changing stored data:
+
+```powershell
+python main.py --list-card-statements
+```
+
+Ingest supported credit-card statements from `cards/`:
+
+```powershell
+python main.py --ingest-cards --cards-root cards
+```
+
+This additive Phase 4 flow writes outputs under `cards/output/<statement-key>/` and persists import history plus deduplicated card transactions in `cards/cards.sqlite3`.
+
+Categorize supported credit-card statements from `cards/` without changing the bank pipeline:
+
+```powershell
+python main.py --categorize-cards --cards-root cards
+```
+
+This additive Phase 4B flow reprocesses discovered card statements safely, preserves statement deduplication, writes categorized card outputs under `cards/output/<statement-key>/`, and persists card categorization state in `cards/card_categorization.sqlite3`.
+
+Generate additive bank-side web categorization review candidates:
+
+```powershell
+python main.py --generate-bank-web-review-candidates
+python main.py --generate-bank-web-review-candidates --batch-date 20260404
+```
+
+This writes `bank/output/<batch>/categorization_review_queue.csv` for the selected or latest valid bank batch.
+
+Generate additive card-side web categorization review candidates:
+
+```powershell
+python main.py --generate-card-web-review-candidates
+python main.py --generate-card-web-review-candidates --card-statement-key 202601_UBSCCinvoice_0000700027861090_20260108
+```
+
+This writes `cards/output/<statement-key>/categorization_review_queue.csv` for the selected or latest valid card statement.
+
+Apply reviewed bank web categorization decisions:
+
+```powershell
+python main.py --apply-bank-web-review-csv bank/output/20260404/categorization_review_queue.csv
+```
+
+Apply reviewed card web categorization decisions:
+
+```powershell
+python main.py --apply-card-web-review-csv cards/output/202601_UBSCCinvoice_0000700027861090_20260108/categorization_review_queue.csv
+```
+
+Current web review apply behavior is intentionally conservative:
+
+- blank `review_decision` rows are ignored
+- accepted values such as `validated`, `approve`, or `accepted` promote local knowledge
+- rejected values such as `rejected` or `reject` persist rejection memory
+- deferred values such as `deferred` or `defer` keep the suggestion persisted without promoting it
+- bank applies reprocess the affected bank batch after promotion
+- card applies reprocess the affected card statement after promotion
+- validated suggestions create merchant mappings and aliases, and create an exact-merchant local rule only when the merchant signal is stable enough
 
 Export the current historical-ledger validation workbook without changing stored data:
 
@@ -443,6 +663,76 @@ The workbook is written to `bank/output/<latest_batch_or_run>/financial_validati
 python main.py --export-validation-workbook --batch-date 20260430
 python main.py --export-validation-workbook --validation-output bank/output/20260430/financial_validation_report.xlsx
 ```
+
+Export a prioritized semantic suspects CSV without changing stored data:
+
+```powershell
+python main.py --export-semantic-suspects-csv
+```
+
+By default this writes `bank/output/<latest_batch_or_run>/semantic_suspects.csv`. You can also target a specific batch output folder or an explicit path:
+
+```powershell
+python main.py --export-semantic-suspects-csv --batch-date 20260430
+python main.py --export-semantic-suspects-csv --semantic-suspects-output bank/output/20260430/semantic_suspects.csv
+```
+
+This export now writes two additive files in the same output folder:
+
+- `semantic_suspects.csv` keeps the broad diagnostic list and now includes `review_bucket`, `review_priority_score`, `review_priority_rank`, and `exclusion_reason`
+- `semantic_review_candidates.csv` contains the smaller review-first subset, excludes structural non-review rows such as opening balances or carry-forward lines, and stays sorted by review priority descending
+
+Export an editable manual-review template for only the narrowed semantic review candidates:
+
+```powershell
+python main.py --export-semantic-review-candidates-template
+```
+
+By default this writes `bank/output/<latest_batch_or_run>/semantic_review_candidates_template.csv`.
+
+The template is additive and review-only:
+
+- it contains only the current semantic review candidates, not the full suspects list
+- it preserves the current semantic context fields used for human review
+- it adds blank editable columns `review_financial_role` and `review_note`
+- it does not apply overrides automatically or change any stored `financial_role`
+- it is intended to stay compatible with manual review flows that key off `transaction_id` plus reviewer-entered override columns
+
+Apply reviewer-entered `review_financial_role` values from a semantic review CSV:
+
+```powershell
+python main.py --apply-semantic-review-csv bank/output/20260404/semantic_review_candidates_template.csv
+```
+
+Current apply behavior is intentionally narrow and additive:
+
+- rows with blank `review_financial_role` are ignored
+- rows where `review_financial_role` already matches `financial_role` still count as an explicit review and now persist review lifecycle state without creating a semantic override
+- only valid `financial_role` values are accepted
+- applied rows use the existing manual override persistence path
+- `review_note` is now persisted as semantic review workflow context
+- review lifecycle state is now stored in SQLite tables `semantic_review_state` and `semantic_review_events`
+- the CSV/template flow remains the human work surface; diagnostics and candidate exports are still file-based
+
+Semantic review workflow persistence is intentionally minimal and additive:
+
+- `semantic_review_state` stores the current workflow state per transaction, including `status`, `current_note`, `last_review_financial_role`, `last_review_source`, and `last_reviewed_at`
+- `semantic_review_events` stores append-only review lifecycle history for state changes such as CSV-applied reviews and deterministic backfill of existing manual overrides
+- existing rows in `transaction_financial_semantic_overrides` are backfilled conservatively as `reviewed` entries with source `override_backfill` when the new tables are first created
+- this does not replace manual override persistence, semantic suspect scoring, workbook exports, or the existing desktop and web review surfaces
+
+Export a read-only semantic override impact report:
+
+```powershell
+python main.py --report-semantic-override-impact
+```
+
+This writes two additive files in the latest batch output folder:
+
+- `semantic_override_impact_report.md` for human-readable review
+- `semantic_override_impact.csv` for structured inspection
+
+The impact report does not require a persisted before-snapshot. For transactions with manual semantic overrides, it recomputes an in-memory baseline without the override, compares current suspect score and rank against that baseline, and highlights the highest-priority review candidates that still remain after the first override pass.
 
 Optional environment settings for the default live lookup path:
 
@@ -485,6 +775,7 @@ python main.py --list-batches
 Run tests:
 
 ```powershell
+python -m pytest
 python -m unittest discover -s tests
 ```
 

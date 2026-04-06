@@ -1,0 +1,20 @@
+{
+  "name": "finance-agent-mvp-local-plugins",
+  "interface": {
+    "displayName": "FinanceAgentMVP Local Plugins"
+  },
+  "plugins": [
+    {
+      "name": "ui-ux-pro-max",
+      "source": {
+        "source": "local",
+        "path": "./plugins/ui-ux-pro-max"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+[
+  {
+    "rule_id": "rule_001",
+    "name": "Swiss Rail Commute",
+    "source": "local",
+    "priority": 20,
+    "enabled": true,
+    "category": "Transport",
+    "subcategory": "Public Transport",
+    "confidence": 0.94,
+    "conditions_summary": "canonical_merchant equals SBB AND payment_type equals debit_card",
+    "conditions": [
+      { "field": "canonical_merchant", "operator": "equals", "value": "SBB" },
+      { "field": "payment_type", "operator": "equals", "value": "debit_card" }
+    ],
+    "preview": "If canonical_merchant is SBB and payment_type is debit_card, assign Transport / Public Transport at 0.94 confidence.",
+    "test_result": "Draft test matches 18 historical rows without saving.",
+    "last_match_count": 18
+  },
+  {
+    "rule_id": "rule_002",
+    "name": "Salary Payments",
+    "source": "local",
+    "priority": 10,
+    "enabled": true,
+    "category": "Income",
+    "subcategory": "Salary",
+    "confidence": 0.99,
+    "conditions_summary": "raw_description contains SALARY AND signed_amount greater_or_equal 3000",
+    "conditions": [
+      { "field": "raw_description", "operator": "contains", "value": "SALARY" },
+      { "field": "signed_amount", "operator": "greater_or_equal", "value": "3000" }
+    ],
+    "preview": "Salary rows are assigned to Income / Salary when description and amount thresholds both hold.",
+    "test_result": "Draft test matches 3 rows in the current fixture set.",
+    "last_match_count": 3
+  },
+  {
+    "rule_id": "rule_003",
+    "name": "Card Settlement Safeguard",
+    "source": "manual_correction",
+    "priority": 40,
+    "enabled": true,
+    "category": "Transfers",
+    "subcategory": "Card Settlement",
+    "confidence": 1.0,
+    "conditions_summary": "raw_description contains CARD BILL PAYMENT",
+    "conditions": [
+      { "field": "raw_description", "operator": "contains", "value": "CARD BILL PAYMENT" }
+    ],
+    "preview": "Card bill settlements are safeguarded as Transfers / Card Settlement before enrichment can run.",
+    "test_result": "Draft test matches 2 rows and keeps settlement semantics intact.",
+    "last_match_count": 2
+  },
+  {
+    "rule_id": "rule_004",
+    "name": "Tax Prepayment",
+    "source": "local",
+    "priority": 60,
+    "enabled": false,
+    "category": "Taxes",
+    "subcategory": "Estimated Tax",
+    "confidence": 0.85,
+    "conditions_summary": "canonical_merchant equals Kanton Basel-Stadt",
+    "conditions": [
+      { "field": "canonical_merchant", "operator": "equals", "value": "Kanton Basel-Stadt" }
+    ],
+    "preview": "Disabled rule kept for traceability; would classify matching tax prepayments when enabled.",
+    "test_result": "Draft test matches 0 rows in the current fixture set.",
+    "last_match_count": 0
+  }
+]

@@ -1,0 +1,20 @@
+Statement: 202602_SCinvoice
+CSV: C:\Users\Administrator\Desktop\FinanceAgentMVP\cards\202602_SCinvoice.csv
+PDF: C:\Users\Administrator\Desktop\FinanceAgentMVP\cards\202602_SCinvoice.pdf
+Issuer: Swisscard
+Statement period: 2026-01-05 to 2026-02-04
+Statement date: 2026-02-04
+Due date: 2026-02-26
+Account holder: LEANDRODESOUZAMASTANTUONO
+Account identifier: 40007633163
+Card product: Swiss Miles & More Gold
+Currency: CHF
+CSV rows: 63
+Inserted transactions: 0
+Duplicate transactions: 63
+Duplicate status: full_duplicate_statement
+
+Row type counts:
+  payment: 1
+  purchase: 61
+  refund: 1

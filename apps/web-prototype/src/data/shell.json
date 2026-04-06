@@ -1,0 +1,21 @@
+{
+  "title": "Personal Finance Reconciliation MVP",
+  "subtitle": "Desktop-faithful read-only web translation using fixture JSON only",
+  "summary_message": "Latest valid batch 20260404 selected. Prototype actions are display-only and do not call Python services, SQLite, or write artifacts.",
+  "available_batches": ["20260404", "20260403", "20260301"],
+  "selected_batch": "20260404",
+  "batch_details": [
+    {
+      "batch_date": "20260404",
+      "details_text": "Batch Date: 20260404\nCSV: bank/20260404transactions.csv\nPDF: bank/20260404transactions.pdf\nIssues: None\nResolved bank directory: bank/\nDiscovery report: bank/output/discovery/batch_discovery_report.json"
+    },
+    {
+      "batch_date": "20260403",
+      "details_text": "Batch Date: 20260403\nCSV: bank/20260403transactions.csv\nPDF: bank/20260403transactions.pdf\nIssues: None\nResolved bank directory: bank/\nDiscovery report: bank/output/discovery/batch_discovery_report.json"
+    },
+    {
+      "batch_date": "20260301",
+      "details_text": "Batch Date: 20260301\nCSV: bank/20260301transactions.csv\nPDF: bank/20260301transactions.pdf\nIssues: Possible historical overlap detected during import registration\nResolved bank directory: bank/\nDiscovery report: bank/output/discovery/batch_discovery_report.json"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "statement_id": 1,
+  "import_run_id": 1,
+  "processing_status": "completed",
+  "duplicate_status": "ingested",
+  "total_rows": 1,
+  "inserted_transactions": 1,
+  "duplicate_transactions": 0,
+  "overlap_summary": {
+    "duplicate_statement_detected": false,
+    "overlap_type": "ingested",
+    "duplicate_rows_detected": 0,
+    "inserted_rows": 1,
+    "has_prior_history": false,
+    "statement_key": "202603_SCinvoice_test_20260304"
+  }
+}

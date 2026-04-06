@@ -10,6 +10,7 @@ from finance_mvp.domain.models import (
     CategoryRule,
     MerchantCategoryMapping,
     RuleCondition,
+    WebCategorizationSuggestion,
     WebEnrichmentResult,
 )
 
@@ -165,6 +166,44 @@ class CategorizationRepository:
                     inferred_business_type TEXT NOT NULL DEFAULT '',
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+
+                CREATE TABLE IF NOT EXISTS web_categorization_suggestions (
+                    suggestion_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_domain TEXT NOT NULL,
+                    transaction_key TEXT NOT NULL,
+                    batch_reference TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    raw_description TEXT NOT NULL,
+                    normalized_description TEXT NOT NULL DEFAULT '',
+                    amount TEXT NOT NULL DEFAULT '0.00',
+                    row_type TEXT NOT NULL DEFAULT '',
+                    payment_type TEXT NOT NULL DEFAULT '',
+                    current_category TEXT NOT NULL DEFAULT '',
+                    current_subcategory TEXT NOT NULL DEFAULT '',
+                    current_category_source TEXT NOT NULL DEFAULT '',
+                    current_confidence TEXT NOT NULL DEFAULT '0.00',
+                    lookup_key TEXT NOT NULL DEFAULT '',
+                    suggested_merchant TEXT NOT NULL DEFAULT '',
+                    suggested_category TEXT NOT NULL DEFAULT '',
+                    suggested_subcategory TEXT NOT NULL DEFAULT '',
+                    confidence_score TEXT NOT NULL DEFAULT '0.00',
+                    confidence_reason TEXT NOT NULL DEFAULT '',
+                    evidence_summary TEXT NOT NULL DEFAULT '',
+                    source_provider TEXT NOT NULL DEFAULT '',
+                    suggestion_fingerprint TEXT NOT NULL,
+                    review_status TEXT NOT NULL DEFAULT 'pending',
+                    review_decision TEXT NOT NULL DEFAULT '',
+                    review_note TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    reviewed_at TEXT,
+                    UNIQUE(source_domain, transaction_key, suggestion_fingerprint)
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_web_categorization_suggestions_lookup
+                ON web_categorization_suggestions(lookup_key, review_status);
+
+                CREATE INDEX IF NOT EXISTS idx_web_categorization_suggestions_batch
+                ON web_categorization_suggestions(source_domain, batch_reference, review_status);
                 """
             )
             self._ensure_column(connection, "category_rules", "source", "TEXT NOT NULL DEFAULT 'local'")
@@ -193,6 +232,76 @@ class CategorizationRepository:
                 "inferred_business_type",
                 "TEXT NOT NULL DEFAULT ''",
             )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "source_domain",
+                "TEXT NOT NULL DEFAULT 'bank'",
+            )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "transaction_key",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "batch_reference",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(connection, "web_categorization_suggestions", "description", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "normalized_description", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "amount", "TEXT NOT NULL DEFAULT '0.00'")
+            self._ensure_column(connection, "web_categorization_suggestions", "row_type", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "payment_type", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "current_category", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "current_subcategory", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "current_category_source",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "current_confidence",
+                "TEXT NOT NULL DEFAULT '0.00'",
+            )
+            self._ensure_column(connection, "web_categorization_suggestions", "lookup_key", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "suggested_merchant", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "suggested_category", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "suggested_subcategory", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "confidence_score",
+                "TEXT NOT NULL DEFAULT '0.00'",
+            )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "confidence_reason",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "evidence_summary",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(connection, "web_categorization_suggestions", "source_provider", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(
+                connection,
+                "web_categorization_suggestions",
+                "suggestion_fingerprint",
+                "TEXT NOT NULL DEFAULT ''",
+            )
+            self._ensure_column(connection, "web_categorization_suggestions", "review_status", "TEXT NOT NULL DEFAULT 'pending'")
+            self._ensure_column(connection, "web_categorization_suggestions", "review_decision", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "review_note", "TEXT NOT NULL DEFAULT ''")
+            self._ensure_column(connection, "web_categorization_suggestions", "reviewed_at", "TEXT")
             self._seed_defaults(connection)
 
     def _ensure_column(self, connection: sqlite3.Connection, table_name: str, column_name: str, definition: str) -> None:
@@ -724,3 +833,252 @@ class CategorizationRepository:
                     enrichment.inferred_business_type,
                 ),
             )
+
+    def fetch_web_suggestion(self, suggestion_id: int) -> WebCategorizationSuggestion | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM web_categorization_suggestions WHERE suggestion_id = ?",
+                (suggestion_id,),
+            ).fetchone()
+        return self._web_suggestion_from_row(row)
+
+    def fetch_pending_web_suggestion(
+        self,
+        *,
+        source_domain: str,
+        transaction_key: str,
+        suggestion_fingerprint: str,
+    ) -> WebCategorizationSuggestion | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT *
+                FROM web_categorization_suggestions
+                WHERE source_domain = ?
+                  AND transaction_key = ?
+                  AND suggestion_fingerprint = ?
+                ORDER BY suggestion_id DESC
+                LIMIT 1
+                """,
+                (source_domain, transaction_key, suggestion_fingerprint),
+            ).fetchone()
+        return self._web_suggestion_from_row(row)
+
+    def list_web_suggestions(
+        self,
+        *,
+        source_domain: str | None = None,
+        batch_reference: str | None = None,
+        review_status: str | None = None,
+    ) -> tuple[WebCategorizationSuggestion, ...]:
+        query = "SELECT * FROM web_categorization_suggestions WHERE 1=1"
+        params: list[object] = []
+        if source_domain is not None:
+            query += " AND source_domain = ?"
+            params.append(source_domain)
+        if batch_reference is not None:
+            query += " AND batch_reference = ?"
+            params.append(batch_reference)
+        if review_status is not None:
+            query += " AND review_status = ?"
+            params.append(review_status)
+        query += " ORDER BY CASE review_status WHEN 'pending' THEN 0 WHEN 'validated' THEN 1 ELSE 2 END, suggestion_id"
+        with self._connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
+        return tuple(self._web_suggestion_from_row(row) for row in rows if row is not None)
+
+    def has_rejected_web_suggestion(self, *, lookup_key: str, suggestion_fingerprint: str) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM web_categorization_suggestions
+                WHERE lookup_key = ?
+                  AND suggestion_fingerprint = ?
+                  AND review_status = 'rejected'
+                LIMIT 1
+                """,
+                (lookup_key, suggestion_fingerprint),
+            ).fetchone()
+        return row is not None
+
+    def upsert_web_suggestion(self, payload: dict[str, object]) -> int:
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO web_categorization_suggestions (
+                    source_domain,
+                    transaction_key,
+                    batch_reference,
+                    description,
+                    raw_description,
+                    normalized_description,
+                    amount,
+                    row_type,
+                    payment_type,
+                    current_category,
+                    current_subcategory,
+                    current_category_source,
+                    current_confidence,
+                    lookup_key,
+                    suggested_merchant,
+                    suggested_category,
+                    suggested_subcategory,
+                    confidence_score,
+                    confidence_reason,
+                    evidence_summary,
+                    source_provider,
+                    suggestion_fingerprint,
+                    review_status,
+                    review_decision,
+                    review_note
+                ) VALUES (
+                    :source_domain,
+                    :transaction_key,
+                    :batch_reference,
+                    :description,
+                    :raw_description,
+                    :normalized_description,
+                    :amount,
+                    :row_type,
+                    :payment_type,
+                    :current_category,
+                    :current_subcategory,
+                    :current_category_source,
+                    :current_confidence,
+                    :lookup_key,
+                    :suggested_merchant,
+                    :suggested_category,
+                    :suggested_subcategory,
+                    :confidence_score,
+                    :confidence_reason,
+                    :evidence_summary,
+                    :source_provider,
+                    :suggestion_fingerprint,
+                    :review_status,
+                    :review_decision,
+                    :review_note
+                )
+                ON CONFLICT(source_domain, transaction_key, suggestion_fingerprint) DO UPDATE SET
+                    batch_reference = excluded.batch_reference,
+                    description = excluded.description,
+                    raw_description = excluded.raw_description,
+                    normalized_description = excluded.normalized_description,
+                    amount = excluded.amount,
+                    row_type = excluded.row_type,
+                    payment_type = excluded.payment_type,
+                    current_category = excluded.current_category,
+                    current_subcategory = excluded.current_subcategory,
+                    current_category_source = excluded.current_category_source,
+                    current_confidence = excluded.current_confidence,
+                    lookup_key = excluded.lookup_key,
+                    suggested_merchant = excluded.suggested_merchant,
+                    suggested_category = excluded.suggested_category,
+                    suggested_subcategory = excluded.suggested_subcategory,
+                    confidence_score = excluded.confidence_score,
+                    confidence_reason = excluded.confidence_reason,
+                    evidence_summary = excluded.evidence_summary,
+                    source_provider = excluded.source_provider
+                """,
+                payload,
+            )
+            row = connection.execute(
+                """
+                SELECT suggestion_id
+                FROM web_categorization_suggestions
+                WHERE source_domain = ?
+                  AND transaction_key = ?
+                  AND suggestion_fingerprint = ?
+                """,
+                (
+                    payload["source_domain"],
+                    payload["transaction_key"],
+                    payload["suggestion_fingerprint"],
+                ),
+            ).fetchone()
+        if row is None:
+            raise RuntimeError("Failed to persist web categorization suggestion.")
+        return int(row["suggestion_id"])
+
+    def review_web_suggestion(
+        self,
+        *,
+        suggestion_id: int,
+        review_status: str,
+        review_decision: str,
+        review_note: str,
+    ) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """
+                UPDATE web_categorization_suggestions
+                SET
+                    review_status = ?,
+                    review_decision = ?,
+                    review_note = ?,
+                    reviewed_at = CURRENT_TIMESTAMP
+                WHERE suggestion_id = ?
+                """,
+                (review_status, review_decision, review_note, suggestion_id),
+            )
+
+    def has_exact_merchant_rule(
+        self,
+        *,
+        canonical_merchant: str,
+        category: str,
+        subcategory: str,
+        payment_type: str,
+    ) -> bool:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT 1
+                FROM category_rules r
+                JOIN category_rule_conditions c
+                    ON c.rule_id = r.rule_id
+                WHERE r.is_active = 1
+                  AND r.category = ?
+                  AND r.subcategory = ?
+                  AND LOWER(c.field_name) = 'canonical_merchant'
+                  AND LOWER(c.operator) = 'equals'
+                  AND LOWER(c.value_text) = LOWER(?)
+                  AND (r.payment_type IS NULL OR r.payment_type = '' OR r.payment_type = ?)
+                LIMIT 1
+                """,
+                (category, subcategory, canonical_merchant, payment_type),
+            ).fetchone()
+        return row is not None
+
+    def _web_suggestion_from_row(self, row: sqlite3.Row | None) -> WebCategorizationSuggestion | None:
+        if row is None:
+            return None
+        return WebCategorizationSuggestion(
+            suggestion_id=int(row["suggestion_id"]),
+            source_domain=str(row["source_domain"]),
+            transaction_key=str(row["transaction_key"]),
+            batch_reference=str(row["batch_reference"] or ""),
+            description=str(row["description"] or ""),
+            raw_description=str(row["raw_description"] or ""),
+            normalized_description=str(row["normalized_description"] or ""),
+            amount=Decimal(str(row["amount"] or "0.00")),
+            row_type=str(row["row_type"] or ""),
+            payment_type=str(row["payment_type"] or ""),
+            current_category=str(row["current_category"] or ""),
+            current_subcategory=str(row["current_subcategory"] or ""),
+            current_category_source=str(row["current_category_source"] or ""),
+            current_confidence=Decimal(str(row["current_confidence"] or "0.00")),
+            lookup_key=str(row["lookup_key"] or ""),
+            suggested_merchant=str(row["suggested_merchant"] or ""),
+            suggested_category=str(row["suggested_category"] or ""),
+            suggested_subcategory=str(row["suggested_subcategory"] or ""),
+            confidence_score=Decimal(str(row["confidence_score"] or "0.00")),
+            confidence_reason=str(row["confidence_reason"] or ""),
+            evidence_summary=str(row["evidence_summary"] or ""),
+            source_provider=str(row["source_provider"] or ""),
+            review_status=str(row["review_status"] or "pending"),
+            review_decision=str(row["review_decision"] or ""),
+            review_note=str(row["review_note"] or ""),
+            created_at=row["created_at"],
+            reviewed_at=row["reviewed_at"],
+        )

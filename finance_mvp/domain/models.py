@@ -307,6 +307,68 @@ class WebEnrichmentResult:
 
 
 @dataclass(frozen=True)
+class WebCategorizationSuggestion:
+    suggestion_id: int | None
+    source_domain: str
+    transaction_key: str
+    batch_reference: str
+    description: str
+    raw_description: str
+    normalized_description: str
+    amount: Decimal
+    row_type: str
+    payment_type: str
+    current_category: str
+    current_subcategory: str
+    current_category_source: str
+    current_confidence: Decimal
+    lookup_key: str
+    suggested_merchant: str
+    suggested_category: str
+    suggested_subcategory: str
+    confidence_score: Decimal
+    confidence_reason: str
+    evidence_summary: str
+    source_provider: str
+    review_status: str = "pending"
+    review_decision: str = ""
+    review_note: str = ""
+    created_at: str | None = None
+    reviewed_at: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "suggestion_id": "" if self.suggestion_id is None else self.suggestion_id,
+            "source_domain": self.source_domain,
+            "transaction_id": self.transaction_key,
+            "batch_reference": self.batch_reference,
+            "description": self.description,
+            "raw_description": self.raw_description,
+            "normalized_description": self.normalized_description,
+            "amount": f"{self.amount:.2f}",
+            "row_type": self.row_type,
+            "payment_type": self.payment_type,
+            "current_category": self.current_category,
+            "current_subcategory": self.current_subcategory,
+            "current_category_source": self.current_category_source,
+            "current_confidence": f"{self.current_confidence:.2f}",
+            "lookup_key": self.lookup_key,
+            "suggested_merchant": self.suggested_merchant,
+            "suggested_category": self.suggested_category,
+            "suggested_subcategory": self.suggested_subcategory,
+            "confidence_score": f"{self.confidence_score:.2f}",
+            "confidence_reason": self.confidence_reason,
+            "evidence_summary": self.evidence_summary,
+            "source_provider": self.source_provider,
+            "review_status": self.review_status,
+            "review_decision": self.review_decision,
+            "review_note": self.review_note,
+            "created_at": self.created_at or "",
+            "reviewed_at": self.reviewed_at or "",
+        }
+
+
+@dataclass(frozen=True)
 class MerchantCategoryMapping:
     canonical_merchant: str
     default_category: str

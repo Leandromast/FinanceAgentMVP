@@ -1,0 +1,24 @@
+{
+  "issuer_name": "UBS Credit Cards",
+  "statement_key": "202509_UBSCCinvoice_0000700027861090_20250908",
+  "pdf_statement_total_amount": "2512.95",
+  "csv_statement_total_amount": "2512.97",
+  "pdf_previous_balance": "1443.70",
+  "csv_previous_balance": "1443.70",
+  "pdf_payment_amount": "1443.70",
+  "csv_payment_amount": "1443.70",
+  "pdf_new_transactions_total": null,
+  "csv_new_transactions_total": "2512.97",
+  "pdf_row_count_hint": null,
+  "csv_row_count": 39,
+  "row_type_counts": {
+    "opening_balance": 1,
+    "payment": 1,
+    "purchase": 32,
+    "refund": 1,
+    "fee": 4
+  },
+  "cardholder_counts": {
+    "LEANDRO DE": 37
+  }
+}

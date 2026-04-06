@@ -23,8 +23,10 @@ from finance_mvp.historical.service import (
     LEGACY_FINGERPRINT_VERSION,
     STABLE_FINGERPRINT_VERSION,
     build_transaction_fingerprint,
+    export_monthly_financial_view,
     list_financial_semantics,
     list_import_history,
+    list_monthly_financial_view,
     list_monthly_account_summaries,
     persist_historical_ledger,
     run_historical_deduplication_maintenance,
@@ -1036,6 +1038,191 @@ class HistoricalLedgerTests(unittest.TestCase):
             self.assertEqual("0.00", may_summary["total_transfers"])
             self.assertEqual("0.00", may_summary["total_credit_card_payments"])
             self.assertEqual("3240.00", may_summary["net_operating_cashflow"])
+
+    def test_monthly_financial_view_separates_cash_flow_and_budget_spending(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            april = with_categorization(
+                make_result(
+                    batch_date="20260430",
+                    transactions=(
+                        make_transaction(1, "Salary April", "5000.00", "6000.00", booking_date=date(2026, 4, 1)),
+                        make_transaction(2, "Debit card payment Migros Basel", "-120.00", "5880.00", booking_date=date(2026, 4, 2)),
+                        make_transaction(3, "Transfer to savings account", "-500.00", "5380.00", booking_date=date(2026, 4, 3)),
+                        make_transaction(4, "Transfer from shared reserve account", "200.00", "5580.00", booking_date=date(2026, 4, 3)),
+                        make_transaction(5, "Swisscard credit card bill payment", "-900.00", "4680.00", booking_date=date(2026, 4, 4)),
+                        make_transaction(6, "Interactive Brokers transfer", "-800.00", "3880.00", booking_date=date(2026, 4, 5)),
+                        make_transaction(7, "Account fee monthly package", "-5.00", "3875.00", booking_date=date(2026, 4, 6)),
+                        make_transaction(8, "Finanzverwaltung Basel", "-200.00", "3675.00", booking_date=date(2026, 4, 7)),
+                        make_transaction(9, "Refund Zalando", "50.00", "3725.00", booking_date=date(2026, 4, 8)),
+                        make_transaction(10, "ATM Withdrawal Basel", "-100.00", "3625.00", booking_date=date(2026, 4, 9), row_type="cash_withdrawal"),
+                    ),
+                    period_from=date(2026, 4, 1),
+                    period_until=date(2026, 4, 30),
+                ),
+                (
+                    make_assignment(make_transaction(1, "Salary April", "5000.00", "6000.00", booking_date=date(2026, 4, 1)), canonical_merchant="Employer AG", payment_type="bank_transfer", transaction_key="apr-salary-2", category="Income", subcategory="Salary"),
+                    make_assignment(make_transaction(2, "Debit card payment Migros Basel", "-120.00", "5880.00", booking_date=date(2026, 4, 2)), canonical_merchant="Migros", payment_type="card", transaction_key="apr-groceries-2", category="Groceries"),
+                    make_assignment(make_transaction(3, "Transfer to savings account", "-500.00", "5380.00", booking_date=date(2026, 4, 3)), canonical_merchant="Savings Account", payment_type="transfer", transaction_key="apr-transfer-out-2", category="Transfers", subcategory="Internal Transfer"),
+                    make_assignment(make_transaction(4, "Transfer from shared reserve account", "200.00", "5580.00", booking_date=date(2026, 4, 3)), canonical_merchant="Shared Reserve", payment_type="transfer", transaction_key="apr-transfer-in-2", category="Transfers", subcategory="Internal Transfer"),
+                    make_assignment(make_transaction(5, "Swisscard credit card bill payment", "-900.00", "4680.00", booking_date=date(2026, 4, 4)), canonical_merchant="Swisscard", payment_type="transfer", transaction_key="apr-card-bill-2", category="Transfers", subcategory="Card Payment"),
+                    make_assignment(make_transaction(6, "Interactive Brokers transfer", "-800.00", "3880.00", booking_date=date(2026, 4, 5)), canonical_merchant="Interactive Brokers", payment_type="bank_transfer", transaction_key="apr-investment-2", category="Investments"),
+                    make_assignment(make_transaction(7, "Account fee monthly package", "-5.00", "3875.00", booking_date=date(2026, 4, 6)), canonical_merchant="UBS", payment_type="fee", transaction_key="apr-fee-2", category="Fees"),
+                    make_assignment(make_transaction(8, "Finanzverwaltung Basel", "-200.00", "3675.00", booking_date=date(2026, 4, 7)), canonical_merchant="Finanzverwaltung", payment_type="bank_transfer", transaction_key="apr-tax-2", category="Taxes"),
+                    make_assignment(make_transaction(9, "Refund Zalando", "50.00", "3725.00", booking_date=date(2026, 4, 8)), canonical_merchant="Zalando", payment_type="card", transaction_key="apr-refund-2", category="Shopping"),
+                    make_assignment(make_transaction(10, "ATM Withdrawal Basel", "-100.00", "3625.00", booking_date=date(2026, 4, 9), row_type="cash_withdrawal"), canonical_merchant="Cash Withdrawal", payment_type="cash", transaction_key="apr-cash-2", category="Cash"),
+                ),
+            )
+            persist_historical_ledger(april, tmpdir)
+
+            rows = list_monthly_financial_view(tmpdir, account_id=1)
+
+            self.assertEqual(1, len(rows))
+            row = rows[0]
+            self.assertEqual("2026-04", row["month_key"])
+            self.assertEqual("5000.00", row["total_income"])
+            self.assertEqual("120.00", row["total_real_spending"])
+            self.assertEqual("200.00", row["total_transfer_in"])
+            self.assertEqual("500.00", row["total_transfer_out"])
+            self.assertEqual("900.00", row["total_credit_card_payments"])
+            self.assertEqual("800.00", row["total_investments"])
+            self.assertEqual("5.00", row["total_fees"])
+            self.assertEqual("200.00", row["total_taxes"])
+            self.assertEqual("50.00", row["total_refunds"])
+            self.assertEqual("100.00", row["total_cash_withdrawals"])
+            self.assertEqual("2625.00", row["net_cash_flow"])
+            self.assertEqual("275.00", row["net_spending"])
+            self.assertEqual("70.00", row["budget_relevant_spending"])
+            self.assertEqual(1, row["financial_role_counts"]["income"])
+            self.assertEqual(2, row["financial_role_counts"]["transfer"])
+            self.assertEqual(0, row["structural_row_count"])
+            self.assertEqual("0.00", row["total_structural_inflow"])
+            self.assertEqual("0.00", row["total_structural_outflow"])
+
+    def test_monthly_financial_view_excludes_structural_rows_from_operational_metrics(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            june = with_categorization(
+                make_result(
+                    batch_date="20260630",
+                    transactions=(
+                        make_transaction(
+                            1,
+                            "Balance brought forward",
+                            "17051.38",
+                            "17051.38",
+                            booking_date=date(2025, 6, 1),
+                            row_type="opening_balance",
+                            excluded_from_analytics=True,
+                        ),
+                        make_transaction(2, "Salary June", "5000.00", "22051.38", booking_date=date(2025, 6, 2)),
+                        make_transaction(
+                            3,
+                            "Debit card payment Coop",
+                            "-200.00",
+                            "21851.38",
+                            booking_date=date(2025, 6, 3),
+                        ),
+                    ),
+                    period_from=date(2025, 6, 1),
+                    period_until=date(2025, 6, 30),
+                ),
+                (
+                    make_assignment(
+                        make_transaction(
+                            1,
+                            "Balance brought forward",
+                            "17051.38",
+                            "17051.38",
+                            booking_date=date(2025, 6, 1),
+                            row_type="opening_balance",
+                            excluded_from_analytics=True,
+                        ),
+                        canonical_merchant="Opening Balance",
+                        payment_type="balance",
+                        transaction_key="jun-opening-balance",
+                        category="Uncategorized",
+                    ),
+                    make_assignment(
+                        make_transaction(2, "Salary June", "5000.00", "22051.38", booking_date=date(2025, 6, 2)),
+                        canonical_merchant="Employer AG",
+                        payment_type="bank_transfer",
+                        transaction_key="jun-salary",
+                        category="Income",
+                        subcategory="Salary",
+                    ),
+                    make_assignment(
+                        make_transaction(
+                            3,
+                            "Debit card payment Coop",
+                            "-200.00",
+                            "21851.38",
+                            booking_date=date(2025, 6, 3),
+                        ),
+                        canonical_merchant="Coop",
+                        payment_type="card",
+                        transaction_key="jun-coop",
+                        category="Groceries",
+                    ),
+                ),
+            )
+            persist_historical_ledger(june, tmpdir)
+
+            rows = list_monthly_financial_view(tmpdir, account_id=1)
+
+            self.assertEqual(1, len(rows))
+            row = rows[0]
+            self.assertEqual("2025-06", row["month_key"])
+            self.assertEqual(3, row["transaction_count"])
+            self.assertEqual(1, row["structural_row_count"])
+            self.assertEqual("17051.38", row["total_structural_inflow"])
+            self.assertEqual("0.00", row["total_structural_outflow"])
+            self.assertEqual("5000.00", row["total_income"])
+            self.assertEqual("200.00", row["total_real_spending"])
+            self.assertEqual("0.00", row["total_unknown_inflow"])
+            self.assertEqual("0.00", row["total_unknown_outflow"])
+            self.assertEqual("5000.00", row["gross_cash_in"])
+            self.assertEqual("200.00", row["gross_cash_out"])
+            self.assertEqual("4800.00", row["net_cash_flow"])
+            self.assertEqual("200.00", row["budget_relevant_spending"])
+            self.assertEqual(1, row["financial_role_counts"]["income"])
+            self.assertEqual(1, row["financial_role_counts"]["expense"])
+
+    def test_export_monthly_financial_view_writes_json_payload(self) -> None:
+        with repo_scratch_dir() as tmpdir:
+            transaction = make_transaction(
+                1,
+                "Salary April",
+                "5000.00",
+                "6000.00",
+                booking_date=date(2026, 4, 1),
+            )
+            result = with_categorization(
+                make_result(
+                    batch_date="20260430",
+                    transactions=(transaction,),
+                    period_from=date(2026, 4, 1),
+                    period_until=date(2026, 4, 30),
+                ),
+                (
+                    make_assignment(
+                        transaction,
+                        canonical_merchant="Employer AG",
+                        payment_type="bank_transfer",
+                        transaction_key="salary-only",
+                        category="Income",
+                        subcategory="Salary",
+                    ),
+                ),
+            )
+            persist_historical_ledger(result, tmpdir)
+
+            output_path = tmpdir / "output" / "20260430" / "monthly_financial_view.json"
+            generated_path = export_monthly_financial_view(tmpdir, output_path, account_id=1)
+
+            self.assertEqual(output_path, generated_path)
+            payload = generated_path.read_text(encoding="utf-8")
+            self.assertIn('"month_key": "2026-04"', payload)
+            self.assertIn('"total_income": "5000.00"', payload)
+            self.assertIn('"structural_row_count"', payload)
 
     def test_manual_financial_role_override_persists_and_takes_precedence(self) -> None:
         with repo_scratch_dir() as tmpdir:

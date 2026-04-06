@@ -1,0 +1,121 @@
+{
+  "statement": "202601_UBSCCinvoice",
+  "metadata": {
+    "statement_key": "202601_UBSCCinvoice_0000700027861090_20260108",
+    "period_key": "202601",
+    "issuer_code": "UBSCCinvoice",
+    "issuer_name": "UBS Credit Cards",
+    "source_format": "ubs_credit_card_csv_v1",
+    "statement_period_start": "2025-12-09",
+    "statement_period_end": "2026-01-08",
+    "statement_date": "2026-01-08",
+    "due_date": null,
+    "debit_date": "2026-01-28",
+    "account_holder": "LEANDRO DE SOUZA MASTANTUONO",
+    "account_number": "0000 7000 2786 1090",
+    "card_account_identifier": "0000 7000 2786 1090",
+    "card_product": "UBS Visa Card Platinum",
+    "currency": "CHF",
+    "previous_balance": "1188.70",
+    "payment_amount": "1188.70",
+    "new_transactions_total": "4492.79",
+    "statement_total_amount": "4492.80",
+    "spending_limit": null,
+    "minimum_payment": null,
+    "cardholder_totals": [
+      {
+        "cardholder_name": "LEANDRO DE SOUZA MASTANTUONO",
+        "amount": "4333.21"
+      },
+      {
+        "cardholder_name": "CAROLINA NUNES ALMEIDA",
+        "amount": "58.85"
+      }
+    ]
+  },
+  "pdf_audit": {
+    "issuer_name": "UBS Credit Cards",
+    "page_count": 6,
+    "extracted_text_characters": 8153,
+    "statement_period_start": "2025-12-09",
+    "statement_period_end": "2026-01-08",
+    "statement_date": "2026-01-08",
+    "due_date": null,
+    "debit_date": "2026-01-28",
+    "account_holder": "LEANDRO DE SOUZA MASTANTUONO",
+    "account_number": "0000 7000 2786 1090",
+    "card_account_identifier": "0000 7000 2786 1090",
+    "card_product": "UBS Visa Card Platinum",
+    "currency": "CHF",
+    "previous_balance": "1188.70",
+    "payment_amount": "-1188.70",
+    "new_transactions_total": null,
+    "statement_total_amount": "4492.80",
+    "minimum_payment": null,
+    "cardholder_totals": [
+      {
+        "cardholder_name": "LEANDRO DE SOUZA MASTANTUONO",
+        "amount": "4333.21"
+      },
+      {
+        "cardholder_name": "CAROLINA NUNES ALMEIDA",
+        "amount": "58.85"
+      }
+    ]
+  },
+  "document_comparison": {
+    "issuer_name": "UBS Credit Cards",
+    "statement_key": "202601_UBSCCinvoice_0000700027861090_20260108",
+    "pdf_statement_total_amount": "4492.80",
+    "csv_statement_total_amount": "4492.79",
+    "pdf_previous_balance": "1188.70",
+    "csv_previous_balance": "1188.70",
+    "pdf_payment_amount": "1188.70",
+    "csv_payment_amount": "1188.70",
+    "pdf_new_transactions_total": null,
+    "csv_new_transactions_total": "4492.79",
+    "pdf_row_count_hint": null,
+    "csv_row_count": 42,
+    "row_type_counts": {
+      "opening_balance": 1,
+      "payment": 1,
+      "purchase": 40
+    },
+    "cardholder_counts": {
+      "LEANDRO DE": 37,
+      "C. NUNES ALMEIDA": 3
+    }
+  },
+  "import_result": {
+    "statement_id": 39,
+    "import_run_id": 165,
+    "processing_status": "completed",
+    "duplicate_status": "full_duplicate_statement",
+    "total_rows": 42,
+    "inserted_transactions": 0,
+    "duplicate_transactions": 42,
+    "overlap_summary": {
+      "duplicate_statement_detected": true,
+      "overlap_type": "full_duplicate_statement",
+      "duplicate_rows_detected": 42,
+      "inserted_rows": 0,
+      "has_prior_history": true,
+      "statement_key": "202601_UBSCCinvoice_0000700027861090_20260108"
+    }
+  },
+  "summary": {
+    "transaction_count": 42,
+    "row_type_counts": {
+      "opening_balance": 1,
+      "payment": 1,
+      "purchase": 40
+    },
+    "issuer_counts": {
+      "UBS Credit Cards": 42
+    },
+    "cardholder_counts": {
+      "LEANDRO DE": 37,
+      "C. NUNES ALMEIDA": 3
+    }
+  }
+}

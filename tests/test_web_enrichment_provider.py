@@ -12,6 +12,8 @@ from finance_mvp.categorization.services import CategorizationOptions, categoriz
 from finance_mvp.categorization.web_enrichment import (
     OptionalWebMerchantEnricher,
     SafeDuckDuckGoMerchantLookupProvider,
+    _classify_business_text,
+    _classification_override_for_heading,
     describe_search_query_normalization,
 )
 from finance_mvp.domain.models import (
@@ -146,6 +148,32 @@ class WebEnrichmentProviderTests(unittest.TestCase):
         self.assertEqual("PAUL SAINT LOUIS; ST LOUIS", normalization["legacy_query"])
         self.assertEqual("PAUL SAINT LOUIS Saint Louis France", normalization["query"])
         self.assertNotEqual(normalization["legacy_query"], normalization["query"])
+
+    def test_query_normalization_extracts_known_brand_queries_from_card_noise(self) -> None:
+        puregym = describe_search_query_normalization("PUREGYM AG, VOLKETSWIL")
+        uber_trip = describe_search_query_normalization("UBER TRIP, HTTPS://HELP.")
+        denner = describe_search_query_normalization("Denner BS-Viadukt Basel CHE")
+
+        self.assertEqual("PureGym", puregym["query"])
+        self.assertEqual("Uber", uber_trip["query"])
+        self.assertEqual("Denner", denner["query"])
+
+    def test_food_delivery_classification_wins_before_transport_keywords(self) -> None:
+        category = _classify_business_text(
+            "Uber Eats is an online food ordering and delivery platform competing with DoorDash and Deliveroo."
+        )
+
+        self.assertEqual(("Dining", "", "food_delivery", Decimal("0.84")), category)
+
+    def test_heading_overrides_disambiguate_uber_brand_family(self) -> None:
+        self.assertEqual(
+            ("Transport", "Public Transport", "transport", Decimal("0.84")),
+            _classification_override_for_heading("Uber"),
+        )
+        self.assertEqual(
+            ("Dining", "", "food_delivery", Decimal("0.84")),
+            _classification_override_for_heading("Uber Eats"),
+        )
 
     def test_seeded_local_mapping_prevents_live_lookup_for_recurring_known_merchant(self) -> None:
         with repo_scratch_dir() as tmpdir:

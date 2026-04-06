@@ -5,7 +5,18 @@ import json
 from pathlib import Path
 
 from finance_mvp.domain.models import AuditSummary, ProcessingResult
-from finance_mvp.historical.service import list_financial_semantics, list_monthly_account_summaries
+from finance_mvp.historical.service import (
+    export_monthly_financial_view,
+    list_financial_semantics,
+    list_monthly_account_summaries,
+)
+from finance_mvp.recurrence.service import build_recurrence_analysis
+from finance_mvp.reporting.recurrence import (
+    write_recurrence_candidates_csv,
+    write_recurrence_candidates_json,
+    write_recurrence_expected_comparison_csv,
+    write_recurrence_expected_comparison_markdown,
+)
 from finance_mvp.reporting.validation_workbook import export_financial_validation_workbook
 
 
@@ -24,7 +35,9 @@ def write_processing_outputs(result: ProcessingResult) -> None:
     _write_import_overlap_report(output_dir / "import_overlap_report.json", result)
     _write_financial_semantics_report(output_dir / "financial_semantics_report.json", result)
     _write_monthly_summary(output_dir / "monthly_summary.json", result)
+    _write_monthly_financial_view(output_dir / "monthly_financial_view.json", result)
     _write_monthly_category_summary(output_dir / "monthly_category_summary.csv", result)
+    _write_recurrence_outputs(output_dir, result)
     _write_financial_validation_report(output_dir / "financial_validation_report.xlsx", result)
 
 
@@ -197,6 +210,19 @@ def _write_monthly_summary(path: Path, result: ProcessingResult) -> None:
     path.write_text(json.dumps(list(summaries), indent=2), encoding="utf-8")
 
 
+def _write_monthly_financial_view(path: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        path.write_text('{"fields": [], "rows": []}', encoding="utf-8")
+        return
+    bank_root = result.output_directory.parent.parent
+    export_monthly_financial_view(
+        bank_root,
+        path,
+        account_id=historical_result.account.account_id,
+    )
+
+
 def _write_monthly_category_summary(path: Path, result: ProcessingResult) -> None:
     historical_result = result.historical_import_result
     if historical_result is None:
@@ -217,6 +243,18 @@ def _write_monthly_category_summary(path: Path, result: ProcessingResult) -> Non
                         "amount": item["amount"],
                     }
                 )
+
+
+def _write_recurrence_outputs(output_dir: Path, result: ProcessingResult) -> None:
+    historical_result = result.historical_import_result
+    if historical_result is None:
+        return
+    bank_root = result.output_directory.parent.parent
+    analysis = build_recurrence_analysis(bank_root, account_id=historical_result.account.account_id)
+    write_recurrence_candidates_json(output_dir / "recurrence_candidates.json", analysis)
+    write_recurrence_candidates_csv(output_dir / "recurrence_candidates.csv", analysis)
+    write_recurrence_expected_comparison_csv(output_dir / "recurrence_expected_comparison.csv", analysis)
+    write_recurrence_expected_comparison_markdown(output_dir / "recurrence_expected_comparison.md", analysis)
 
 
 def _write_financial_validation_report(path: Path, result: ProcessingResult) -> None:

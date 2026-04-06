@@ -1,0 +1,20 @@
+{
+  "issuer_name": "Swisscard",
+  "statement_key": "202509_SCinvoice_40007633163_20250904",
+  "pdf_statement_total_amount": "3863.85",
+  "csv_statement_total_amount": null,
+  "pdf_previous_balance": "2430.15",
+  "csv_previous_balance": null,
+  "pdf_payment_amount": "2430.15",
+  "csv_payment_amount": "2430.15",
+  "pdf_new_transactions_total": "3863.85",
+  "csv_new_transactions_total": "3863.85",
+  "pdf_row_count_hint": null,
+  "csv_row_count": 111,
+  "row_type_counts": {
+    "refund": 1,
+    "purchase": 109,
+    "payment": 1
+  },
+  "cardholder_counts": {}
+}

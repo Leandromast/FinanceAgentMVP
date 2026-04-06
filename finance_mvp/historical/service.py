@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
 import re
@@ -20,6 +21,23 @@ from finance_mvp.historical.semantics import (
     classify_historical_transaction,
     manual_override_planning_role,
     summarize_monthly_account,
+)
+from finance_mvp.reporting.semantic_suspects import (
+    build_semantic_review_candidates_template_rows,
+    build_semantic_review_candidate_rows,
+    build_semantic_suspect_rows,
+    write_semantic_review_candidates_template_csv,
+    write_semantic_review_candidates_csv,
+    write_semantic_suspects_csv,
+)
+from finance_mvp.reporting.semantic_override_impact import (
+    build_semantic_override_impact_payload,
+    write_semantic_override_impact_csv,
+    write_semantic_override_impact_markdown,
+)
+from finance_mvp.reporting.monthly_financial_view import (
+    build_monthly_financial_view_rows,
+    write_monthly_financial_view_json,
 )
 from finance_mvp.reporting.validation_workbook import export_financial_validation_workbook
 
@@ -268,6 +286,47 @@ def list_monthly_account_summaries(
     return tuple(summaries)
 
 
+def list_monthly_financial_view(
+    bank_root: Path,
+    *,
+    account_id: int | None = None,
+) -> tuple[dict[str, object], ...]:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    selected_account_ids: list[int]
+    if account_id is not None:
+        selected_account_ids = [account_id]
+    else:
+        import_history = repository.list_import_history()
+        selected_account_ids = sorted({int(row["account_id"]) for row in import_history})
+
+    rows: list[dict[str, object]] = []
+    for current_account_id in selected_account_ids:
+        account = repository.fetch_account_by_id(current_account_id)
+        if account is None:
+            continue
+        rows.extend(
+            build_monthly_financial_view_rows(
+                account_id=account.account_id,
+                account_display=account.display_name,
+                currency=account.currency,
+                historical_rows=repository.list_account_historical_transactions(account.account_id, active_only=True),
+                semantics_rows=repository.list_transaction_financial_semantics(account.account_id),
+            )
+        )
+    rows.sort(key=lambda item: (str(item["month_key"]), int(item["account_id"])))
+    return tuple(rows)
+
+
+def export_monthly_financial_view(
+    bank_root: Path,
+    output_path: Path,
+    *,
+    account_id: int | None = None,
+) -> Path:
+    rows = list(list_monthly_financial_view(bank_root, account_id=account_id))
+    return write_monthly_financial_view_json(output_path, rows)
+
+
 def list_financial_semantics(
     bank_root: Path,
     *,
@@ -324,7 +383,108 @@ def set_financial_role_override(
         raise ValueError(f"Unsupported financial_role override: {financial_role}")
 
     repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
-    historical_row = repository.fetch_historical_transaction(historical_transaction_id)
+    return _set_financial_role_override(
+        repository,
+        historical_transaction_id=historical_transaction_id,
+        financial_role=normalized_role,
+    )
+
+
+def apply_semantic_review_csv(
+    bank_root: Path,
+    csv_path: Path,
+) -> dict[str, object]:
+    required_columns = {"transaction_id", "review_financial_role"}
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    with csv_path.open("r", encoding="utf-8", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fieldnames = set(reader.fieldnames or ())
+        missing_columns = sorted(required_columns - fieldnames)
+        if missing_columns:
+            raise ValueError(
+                f"Semantic review CSV is missing required columns: {', '.join(missing_columns)}"
+            )
+
+        total_rows = 0
+        blank_review_rows = 0
+        unchanged_rows = 0
+        applied_rows = 0
+        review_state_updated_rows = 0
+        review_event_rows = 0
+        invalid_rows: list[str] = []
+        applied_transaction_ids: list[int] = []
+
+        for row in reader:
+            total_rows += 1
+            transaction_id_text = str(row.get("transaction_id", "") or "").strip()
+            review_financial_role = str(row.get("review_financial_role", "") or "").strip()
+            current_financial_role = str(row.get("financial_role", "") or "").strip()
+            review_note = str(row.get("review_note", "") or "").strip()
+            if not review_financial_role:
+                blank_review_rows += 1
+                continue
+            if not transaction_id_text.isdigit():
+                invalid_rows.append(f"row {total_rows}: invalid transaction_id '{transaction_id_text}'")
+                continue
+            if review_financial_role not in FINANCIAL_ROLES:
+                invalid_rows.append(
+                    f"transaction_id {transaction_id_text}: unsupported review_financial_role '{review_financial_role}'"
+                )
+                continue
+            transaction_id = int(transaction_id_text)
+            historical_row = repository.fetch_historical_transaction(transaction_id)
+            if historical_row is None:
+                invalid_rows.append(f"transaction_id {transaction_id_text}: historical transaction was not found")
+                continue
+            account_id = int(historical_row["account_id"])
+            if review_financial_role == current_financial_role:
+                unchanged_rows += 1
+            else:
+                _set_financial_role_override(
+                    repository,
+                    historical_transaction_id=transaction_id,
+                    financial_role=review_financial_role,
+                    historical_row=historical_row,
+                )
+                applied_rows += 1
+                applied_transaction_ids.append(transaction_id)
+            review_result = repository.record_semantic_review(
+                transaction_id=transaction_id,
+                account_id=account_id,
+                status="reviewed",
+                review_financial_role=review_financial_role,
+                note=review_note,
+                source="semantic_review_csv",
+                event_type="reviewed",
+            )
+            review_state_updated_rows += int(bool(review_result["state_updated"]))
+            review_event_rows += int(bool(review_result["event_recorded"]))
+
+    return {
+        "csv_path": str(csv_path),
+        "total_rows": total_rows,
+        "blank_review_rows": blank_review_rows,
+        "unchanged_rows": unchanged_rows,
+        "applied_rows": applied_rows,
+        "review_state_updated_rows": review_state_updated_rows,
+        "review_event_rows": review_event_rows,
+        "invalid_rows": invalid_rows,
+        "applied_transaction_ids": applied_transaction_ids,
+    }
+
+
+def _set_financial_role_override(
+    repository: HistoricalLedgerRepository,
+    *,
+    historical_transaction_id: int,
+    financial_role: str,
+    historical_row=None,
+) -> dict[str, object]:
+    normalized_role = str(financial_role or "").strip()
+    if normalized_role not in FINANCIAL_ROLES:
+        raise ValueError(f"Unsupported financial_role override: {financial_role}")
+
+    historical_row = historical_row or repository.fetch_historical_transaction(historical_transaction_id)
     if historical_row is None:
         raise ValueError(f"Historical transaction {historical_transaction_id} was not found.")
 
@@ -367,6 +527,121 @@ def generate_financial_validation_report(
     return export_financial_validation_workbook(bank_root, output_path, account_id=account_id)
 
 
+def export_semantic_suspects_csv(
+    bank_root: Path,
+    output_path: Path,
+    *,
+    account_id: int | None = None,
+) -> Path:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    selected_account_id = account_id
+    if selected_account_id is None:
+        import_history = repository.list_import_history()
+        selected_account_id = int(import_history[0]["account_id"]) if import_history else None
+
+    rows: list[dict[str, str]] = []
+    if selected_account_id is not None:
+        account = repository.fetch_account_by_id(selected_account_id)
+        if account is None:
+            raise ValueError(f"Account {selected_account_id} was not found.")
+        history_rows = repository.list_account_historical_transactions(selected_account_id, active_only=True)
+        semantics_rows = repository.list_transaction_financial_semantics(selected_account_id)
+        rows = build_semantic_suspect_rows(history_rows, semantics_rows, currency=account.currency)
+    write_semantic_review_candidates_csv(
+        get_semantic_review_candidates_csv_path(output_path),
+        build_semantic_review_candidate_rows(rows),
+    )
+    return write_semantic_suspects_csv(output_path, rows)
+
+
+def export_semantic_review_candidates_template_csv(
+    bank_root: Path,
+    output_path: Path,
+    *,
+    account_id: int | None = None,
+) -> Path:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    selected_account_id = account_id
+    if selected_account_id is None:
+        import_history = repository.list_import_history()
+        selected_account_id = int(import_history[0]["account_id"]) if import_history else None
+
+    rows: list[dict[str, str]] = []
+    if selected_account_id is not None:
+        account = repository.fetch_account_by_id(selected_account_id)
+        if account is None:
+            raise ValueError(f"Account {selected_account_id} was not found.")
+        history_rows = repository.list_account_historical_transactions(selected_account_id, active_only=True)
+        semantics_rows = repository.list_transaction_financial_semantics(selected_account_id)
+        rows = build_semantic_suspect_rows(history_rows, semantics_rows, currency=account.currency)
+    return write_semantic_review_candidates_template_csv(
+        output_path,
+        build_semantic_review_candidates_template_rows(rows),
+    )
+
+
+def report_semantic_override_impact(
+    bank_root: Path,
+    markdown_path: Path,
+    *,
+    account_id: int | None = None,
+) -> dict[str, object]:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    selected_account_id = account_id
+    if selected_account_id is None:
+        import_history = repository.list_import_history()
+        selected_account_id = int(import_history[0]["account_id"]) if import_history else None
+
+    payload = {
+        "markdown_path": markdown_path,
+        "csv_path": markdown_path.with_name("semantic_override_impact.csv"),
+        "summary": {
+            "total_manual_overrides": 0,
+            "overrides_included_in_report": 0,
+            "improved_suspicion_score_count": 0,
+            "improved_rank_count": 0,
+            "moved_out_of_manual_review_required_count": 0,
+            "overrides_still_in_review_candidates_count": 0,
+        },
+        "impact_rows": [],
+        "current_review_candidates": [],
+    }
+    if selected_account_id is None:
+        write_semantic_override_impact_csv(payload["csv_path"], [])
+        write_semantic_override_impact_markdown(
+            payload["markdown_path"],
+            summary=payload["summary"],
+            impact_rows=[],
+            current_review_candidates=[],
+        )
+        return payload
+
+    account = repository.fetch_account_by_id(selected_account_id)
+    if account is None:
+        raise ValueError(f"Account {selected_account_id} was not found.")
+    history_rows = repository.list_account_historical_transactions(selected_account_id, active_only=True)
+    semantics_rows = repository.list_transaction_financial_semantics(selected_account_id)
+    override_rows = repository.list_transaction_financial_semantic_overrides(selected_account_id)
+    payload = build_semantic_override_impact_payload(
+        account_id=selected_account_id,
+        currency=account.currency,
+        history_rows=history_rows,
+        semantics_rows=semantics_rows,
+        override_rows=override_rows,
+    )
+    csv_path = markdown_path.with_name("semantic_override_impact.csv")
+    write_semantic_override_impact_csv(csv_path, payload["impact_rows"])
+    write_semantic_override_impact_markdown(
+        markdown_path,
+        summary=payload["summary"],
+        impact_rows=payload["impact_rows"],
+        current_review_candidates=payload["current_review_candidates"],
+    )
+    payload["markdown_path"] = markdown_path
+    payload["csv_path"] = csv_path
+    return payload
+
+
 def get_financial_validation_report_path(
     bank_root: Path,
     *,
@@ -379,6 +654,54 @@ def get_financial_validation_report_path(
         import_history = repository.list_import_history()
         target_batch_date = str(import_history[0]["batch_date"]) if import_history else "latest_run"
     return bank_root / "output" / target_batch_date / "financial_validation_report.xlsx"
+
+
+def get_monthly_financial_view_path(
+    bank_root: Path,
+    *,
+    batch_date: str | None = None,
+) -> Path:
+    if batch_date:
+        target_batch_date = batch_date
+    else:
+        repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+        import_history = repository.list_import_history()
+        target_batch_date = str(import_history[0]["batch_date"]) if import_history else "latest_run"
+    return bank_root / "output" / target_batch_date / "monthly_financial_view.json"
+
+
+def get_semantic_suspects_csv_path(
+    bank_root: Path,
+    *,
+    batch_date: str | None = None,
+) -> Path:
+    if batch_date:
+        target_batch_date = batch_date
+    else:
+        repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+        import_history = repository.list_import_history()
+        target_batch_date = str(import_history[0]["batch_date"]) if import_history else "latest_run"
+    return bank_root / "output" / target_batch_date / "semantic_suspects.csv"
+
+
+def get_semantic_review_candidates_csv_path(path: Path) -> Path:
+    return path.with_name("semantic_review_candidates.csv")
+
+
+def get_semantic_review_candidates_template_csv_path(
+    bank_root: Path,
+    *,
+    batch_date: str | None = None,
+) -> Path:
+    return get_semantic_suspects_csv_path(bank_root, batch_date=batch_date).with_name("semantic_review_candidates_template.csv")
+
+
+def get_semantic_override_impact_markdown_path(
+    bank_root: Path,
+    *,
+    batch_date: str | None = None,
+) -> Path:
+    return get_semantic_suspects_csv_path(bank_root, batch_date=batch_date).with_name("semantic_override_impact_report.md")
 
 
 def build_transaction_fingerprint(

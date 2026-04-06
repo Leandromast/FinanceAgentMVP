@@ -1,0 +1,2 @@
+source_row_number,issuer_name,source_format,account_number,card_account_identifier,card_product,cardholder_name,card_number_mask,purchase_date,booking_date,description,raw_description,merchant,amount,signed_amount,currency,original_currency,original_amount,exchange_rate,debit_credit_indicator,status,sector,merchant_category,registered_category,row_type
+1,Swisscard,swisscard_csv_v1,,,,,3776 62**** *4241,2026-03-01,2026-03-01,PureGym AG Volketswil CHE,PureGym AG Volketswil CHE,,95.00,-95.00,CHF,,,,Debit,Posted,,,,purchase

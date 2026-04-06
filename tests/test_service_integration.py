@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from finance_mvp.categorization.web_enrichment import OptionalWebMerchantEnricher, normalize_enrichment_result
+from finance_mvp.categorization.repository import CategorizationRepository
 from finance_mvp.parser.batch_discovery import select_latest_valid_batch
 from finance_mvp.services.reconciliation_service import process_batch
 from tests.support import repo_scratch_dir
@@ -36,8 +37,14 @@ class ServiceIntegrationTests(unittest.TestCase):
             self.assertTrue((bank_root / "output" / "20260403" / "import_overlap_report.json").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "financial_semantics_report.json").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "monthly_summary.json").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "monthly_financial_view.json").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "monthly_category_summary.csv").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "recurrence_candidates.json").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "recurrence_candidates.csv").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "recurrence_expected_comparison.csv").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "recurrence_expected_comparison.md").exists())
             self.assertTrue((bank_root / "output" / "20260403" / "financial_validation_report.xlsx").exists())
+            self.assertTrue((bank_root / "output" / "20260403" / "categorization_review_queue.csv").exists())
             self.assertIsNotNone(result.historical_import_result)
 
     def test_process_batch_can_run_live_web_enrichment_when_explicitly_enabled(self) -> None:
@@ -66,12 +73,15 @@ class ServiceIntegrationTests(unittest.TestCase):
             result = process_batch(
                 batch,
                 bank_root,
-                allow_live_web_enrichment=True,
                 web_enricher=OptionalWebMerchantEnricher(fake_lookup),
+                allow_live_web_review_lookup=True,
             )
 
             self.assertGreaterEqual(len(calls), 1)
-            self.assertGreaterEqual(result.categorization_result.enrichment_run_summary.rows_checked, 1)
+            repository = CategorizationRepository(bank_root / "categorization.sqlite3")
+            suggestions = repository.list_web_suggestions(source_domain="bank", batch_reference="20260403")
+            self.assertGreaterEqual(len(suggestions), 1)
+            self.assertTrue((bank_root / "output" / "20260403" / "categorization_review_queue.csv").exists())
 
 
 if __name__ == "__main__":

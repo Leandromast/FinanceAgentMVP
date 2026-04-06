@@ -1,0 +1,54 @@
+[
+  {
+    "historical_transaction_id": "hist_202603_011",
+    "batch_date": "20260404",
+    "source_row_number": 11,
+    "booking_date": "2026-03-24",
+    "raw_description": "CARD BILL PAYMENT VISA MARCH",
+    "signed_amount": -1840.0,
+    "financial_role": "credit_card_payment",
+    "planning_role": "settlement",
+    "semantic_source": "manual_override",
+    "semantic_reason": "Manual override keeps settlement separate from operating expense totals.",
+    "updated_at": "2026-04-04 21:58"
+  },
+  {
+    "historical_transaction_id": "hist_202603_022",
+    "batch_date": "20260404",
+    "source_row_number": 22,
+    "booking_date": "2026-03-18",
+    "raw_description": "INTERNAL TRANSFER SAVINGS POCKET",
+    "signed_amount": -1500.0,
+    "financial_role": "transfer",
+    "planning_role": "non_operational",
+    "semantic_source": "heuristic",
+    "semantic_reason": "Own-account transfer remains distinct from spend in monthly reporting.",
+    "updated_at": "2026-04-04 21:58"
+  },
+  {
+    "historical_transaction_id": "hist_202603_013",
+    "batch_date": "20260404",
+    "source_row_number": 13,
+    "booking_date": "2026-03-23",
+    "raw_description": "ATM WITHDRAWAL UBS BERN",
+    "signed_amount": -200.0,
+    "financial_role": "cash_withdrawal",
+    "planning_role": "non_operational",
+    "semantic_source": "deterministic",
+    "semantic_reason": "Cash movement is categorized but kept reviewable for audit traceability.",
+    "updated_at": "2026-04-04 21:58"
+  },
+  {
+    "historical_transaction_id": "hist_202603_002",
+    "batch_date": "20260404",
+    "source_row_number": 2,
+    "booking_date": "2026-03-30",
+    "raw_description": "SALARY ACME GMBH MARCH",
+    "signed_amount": 4120.0,
+    "financial_role": "income",
+    "planning_role": "fixed_income",
+    "semantic_source": "deterministic",
+    "semantic_reason": "Salary rule matched by description and amount threshold.",
+    "updated_at": "2026-04-04 21:58"
+  }
+]

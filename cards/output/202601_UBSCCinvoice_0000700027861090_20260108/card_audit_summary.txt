@@ -1,0 +1,20 @@
+Statement: 202601_UBSCCinvoice
+CSV: C:\Users\Administrator\Desktop\FinanceAgentMVP\cards\202601_UBSCCinvoice.csv
+PDF: C:\Users\Administrator\Desktop\FinanceAgentMVP\cards\202601_UBSCCinvoice.pdf
+Issuer: UBS Credit Cards
+Statement period: 2025-12-09 to 2026-01-08
+Statement date: 2026-01-08
+Due date: 2026-01-28
+Account holder: LEANDRO DE SOUZA MASTANTUONO
+Account identifier: 0000 7000 2786 1090
+Card product: UBS Visa Card Platinum
+Currency: CHF
+CSV rows: 42
+Inserted transactions: 0
+Duplicate transactions: 42
+Duplicate status: full_duplicate_statement
+
+Row type counts:
+  opening_balance: 1
+  payment: 1
+  purchase: 40

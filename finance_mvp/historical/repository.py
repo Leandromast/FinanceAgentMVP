@@ -173,6 +173,35 @@ class HistoricalLedgerRepository:
                     FOREIGN KEY(historical_transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
                 );
 
+                CREATE TABLE IF NOT EXISTS semantic_review_state (
+                    transaction_id INTEGER PRIMARY KEY,
+                    account_id INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    current_note TEXT NOT NULL DEFAULT '',
+                    last_review_financial_role TEXT,
+                    last_review_source TEXT NOT NULL DEFAULT '',
+                    last_reviewed_at TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
+                );
+
+                CREATE TABLE IF NOT EXISTS semantic_review_events (
+                    semantic_review_event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    transaction_id INTEGER NOT NULL,
+                    account_id INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    old_status TEXT,
+                    new_status TEXT NOT NULL,
+                    review_financial_role TEXT,
+                    note TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(account_id) REFERENCES accounts(account_id),
+                    FOREIGN KEY(transaction_id) REFERENCES historical_transactions(historical_transaction_id) ON DELETE CASCADE
+                );
+
                 CREATE TABLE IF NOT EXISTS monthly_account_summary (
                     monthly_account_summary_id INTEGER PRIMARY KEY AUTOINCREMENT,
                     account_id INTEGER NOT NULL,
@@ -195,6 +224,12 @@ class HistoricalLedgerRepository:
                     UNIQUE(account_id, month),
                     FOREIGN KEY(account_id) REFERENCES accounts(account_id) ON DELETE CASCADE
                 );
+
+                CREATE INDEX IF NOT EXISTS idx_semantic_review_state_account_status
+                ON semantic_review_state(account_id, status);
+
+                CREATE INDEX IF NOT EXISTS idx_semantic_review_events_transaction_id
+                ON semantic_review_events(transaction_id, created_at);
                 """
             )
             self._ensure_column(
@@ -221,6 +256,7 @@ class HistoricalLedgerRepository:
                 column_name="invalidated_at",
                 definition="TEXT",
             )
+            self._backfill_semantic_review_workflow(connection)
 
     def _ensure_column(
         self,
@@ -235,6 +271,68 @@ class HistoricalLedgerRepository:
         if column_name in existing:
             return
         connection.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
+
+    def _backfill_semantic_review_workflow(self, connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """
+            INSERT INTO semantic_review_state (
+                transaction_id,
+                account_id,
+                status,
+                current_note,
+                last_review_financial_role,
+                last_review_source,
+                last_reviewed_at,
+                created_at,
+                updated_at
+            )
+            SELECT
+                o.historical_transaction_id,
+                o.account_id,
+                'reviewed',
+                '',
+                o.financial_role,
+                'override_backfill',
+                COALESCE(o.updated_at, o.created_at, CURRENT_TIMESTAMP),
+                COALESCE(o.created_at, CURRENT_TIMESTAMP),
+                COALESCE(o.updated_at, o.created_at, CURRENT_TIMESTAMP)
+            FROM transaction_financial_semantic_overrides o
+            LEFT JOIN semantic_review_state s
+                ON s.transaction_id = o.historical_transaction_id
+            WHERE s.transaction_id IS NULL
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO semantic_review_events (
+                transaction_id,
+                account_id,
+                event_type,
+                old_status,
+                new_status,
+                review_financial_role,
+                note,
+                source,
+                created_at
+            )
+            SELECT
+                s.transaction_id,
+                s.account_id,
+                'backfill_reviewed',
+                NULL,
+                s.status,
+                s.last_review_financial_role,
+                s.current_note,
+                s.last_review_source,
+                COALESCE(s.last_reviewed_at, s.updated_at, s.created_at, CURRENT_TIMESTAMP)
+            FROM semantic_review_state s
+            LEFT JOIN semantic_review_events e
+                ON e.transaction_id = s.transaction_id
+                AND e.event_type = 'backfill_reviewed'
+            WHERE s.last_review_source = 'override_backfill'
+              AND e.semantic_review_event_id IS NULL
+            """
+        )
 
     def fetch_account_by_key(self, account_key: str) -> HistoricalAccount | None:
         with self.connection() as connection:
@@ -508,6 +606,40 @@ class HistoricalLedgerRepository:
                 """,
                 (account_id,),
             ).fetchall()
+        return tuple(rows)
+
+    def fetch_semantic_review_state(self, transaction_id: int):
+        with self.connection() as connection:
+            return connection.execute(
+                """
+                SELECT *
+                FROM semantic_review_state
+                WHERE transaction_id = ?
+                """,
+                (transaction_id,),
+            ).fetchone()
+
+    def list_semantic_review_events(
+        self,
+        *,
+        transaction_id: int | None = None,
+        account_id: int | None = None,
+    ) -> tuple[sqlite3.Row, ...]:
+        query = """
+            SELECT *
+            FROM semantic_review_events
+            WHERE 1 = 1
+        """
+        params: list[object] = []
+        if transaction_id is not None:
+            query += " AND transaction_id = ?"
+            params.append(transaction_id)
+        if account_id is not None:
+            query += " AND account_id = ?"
+            params.append(account_id)
+        query += " ORDER BY semantic_review_event_id"
+        with self.connection() as connection:
+            rows = connection.execute(query, tuple(params)).fetchall()
         return tuple(rows)
 
     def list_monthly_account_summaries(
@@ -806,6 +938,122 @@ class HistoricalLedgerRepository:
                     semantic_detail,
                 ),
             )
+
+    def record_semantic_review(
+        self,
+        *,
+        transaction_id: int,
+        account_id: int,
+        status: str,
+        review_financial_role: str | None,
+        note: str,
+        source: str,
+        event_type: str,
+    ) -> dict[str, object]:
+        normalized_role = None if review_financial_role is None else str(review_financial_role).strip() or None
+        normalized_note = str(note or "").strip()
+        normalized_source = str(source or "").strip()
+        normalized_status = str(status or "").strip()
+        normalized_event_type = str(event_type or "").strip()
+        if not normalized_status:
+            raise ValueError("Semantic review status must not be blank.")
+        if not normalized_event_type:
+            raise ValueError("Semantic review event_type must not be blank.")
+
+        with self.connection() as connection:
+            prior = connection.execute(
+                """
+                SELECT *
+                FROM semantic_review_state
+                WHERE transaction_id = ?
+                """,
+                (transaction_id,),
+            ).fetchone()
+            prior_status = None if prior is None else str(prior["status"] or "").strip() or None
+            prior_role = None if prior is None else str(prior["last_review_financial_role"] or "").strip() or None
+            prior_note = "" if prior is None else str(prior["current_note"] or "").strip()
+            prior_source = "" if prior is None else str(prior["last_review_source"] or "").strip()
+            if (
+                prior_status == normalized_status
+                and prior_role == normalized_role
+                and prior_note == normalized_note
+                and prior_source == normalized_source
+            ):
+                return {
+                    "state_updated": False,
+                    "event_recorded": False,
+                    "old_status": prior_status,
+                    "new_status": normalized_status,
+                }
+
+            timestamp_row = connection.execute("SELECT CURRENT_TIMESTAMP AS current_timestamp").fetchone()
+            timestamp = str(timestamp_row["current_timestamp"])
+            connection.execute(
+                """
+                INSERT INTO semantic_review_state (
+                    transaction_id,
+                    account_id,
+                    status,
+                    current_note,
+                    last_review_financial_role,
+                    last_review_source,
+                    last_reviewed_at,
+                    created_at,
+                    updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(transaction_id) DO UPDATE SET
+                    account_id = excluded.account_id,
+                    status = excluded.status,
+                    current_note = excluded.current_note,
+                    last_review_financial_role = excluded.last_review_financial_role,
+                    last_review_source = excluded.last_review_source,
+                    last_reviewed_at = excluded.last_reviewed_at,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    transaction_id,
+                    account_id,
+                    normalized_status,
+                    normalized_note,
+                    normalized_role,
+                    normalized_source,
+                    timestamp,
+                    timestamp,
+                    timestamp,
+                ),
+            )
+            connection.execute(
+                """
+                INSERT INTO semantic_review_events (
+                    transaction_id,
+                    account_id,
+                    event_type,
+                    old_status,
+                    new_status,
+                    review_financial_role,
+                    note,
+                    source,
+                    created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    transaction_id,
+                    account_id,
+                    normalized_event_type,
+                    prior_status,
+                    normalized_status,
+                    normalized_role,
+                    normalized_note,
+                    normalized_source,
+                    timestamp,
+                ),
+            )
+        return {
+            "state_updated": True,
+            "event_recorded": True,
+            "old_status": prior_status,
+            "new_status": normalized_status,
+        }
 
     def replace_monthly_account_summaries(
         self,

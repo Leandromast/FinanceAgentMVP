@@ -33,7 +33,11 @@ def process_batch(
     *,
     allow_live_web_enrichment: bool = False,
     web_enricher: OptionalWebMerchantEnricher | None = None,
+    allow_live_web_review_lookup: bool | None = None,
+    review_web_enricher: OptionalWebMerchantEnricher | None = None,
 ) -> ProcessingResult:
+    from finance_mvp.categorization.web_review import run_automatic_bank_review_pipeline
+
     if not batch.is_valid or batch.csv_path is None or batch.pdf_path is None:
         raise ValueError(f"Cannot process invalid batch {batch.batch_date}: {', '.join(batch.issues)}")
 
@@ -66,10 +70,11 @@ def process_batch(
         audit_summary=audit_summary,
         output_directory=output_directory,
     )
+    active_web_enricher = web_enricher or build_default_web_enricher()
     categorization_result = categorize_reconciled_transactions(
         result,
         bank_root,
-        web_enricher=web_enricher or build_default_web_enricher(),
+        web_enricher=active_web_enricher,
         options=CategorizationOptions(
             allow_cached_web_enrichment=True,
             allow_live_web_enrichment=allow_live_web_enrichment,
@@ -102,4 +107,15 @@ def process_batch(
         historical_import_result=historical_import_result,
     )
     write_processing_outputs(result)
+    active_review_enricher = review_web_enricher or active_web_enricher
+    if allow_live_web_review_lookup is None:
+        allow_live_web_review_lookup = active_review_enricher.lookup_client is not None and (
+            review_web_enricher is not None or allow_live_web_enrichment
+        )
+    run_automatic_bank_review_pipeline(
+        bank_root,
+        result,
+        web_enricher=active_review_enricher,
+        allow_live_lookup=allow_live_web_review_lookup,
+    )
     return result

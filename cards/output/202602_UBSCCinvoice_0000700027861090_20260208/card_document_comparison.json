@@ -1,0 +1,23 @@
+{
+  "issuer_name": "UBS Credit Cards",
+  "statement_key": "202602_UBSCCinvoice_0000700027861090_20260208",
+  "pdf_statement_total_amount": "2357.00",
+  "csv_statement_total_amount": "2357.00",
+  "pdf_previous_balance": "4492.80",
+  "csv_previous_balance": "4492.80",
+  "pdf_payment_amount": "4492.80",
+  "csv_payment_amount": "4492.80",
+  "pdf_new_transactions_total": null,
+  "csv_new_transactions_total": "2357.00",
+  "pdf_row_count_hint": null,
+  "csv_row_count": 40,
+  "row_type_counts": {
+    "opening_balance": 1,
+    "payment": 1,
+    "purchase": 38
+  },
+  "cardholder_counts": {
+    "LEANDRO DE": 34,
+    "C. NUNES ALMEIDA": 4
+  }
+}

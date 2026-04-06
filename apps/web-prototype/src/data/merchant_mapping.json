@@ -1,0 +1,32 @@
+[
+  {
+    "canonical_merchant": "SBB",
+    "default_category": "Transport",
+    "default_subcategory": "Public Transport",
+    "mapping_source": "local",
+    "linked_rule_count": 1,
+    "last_used": "2026-03-28",
+    "last_updated": "2026-03-10",
+    "enabled": true
+  },
+  {
+    "canonical_merchant": "Swisscom",
+    "default_category": "Utilities",
+    "default_subcategory": "Mobile Phone",
+    "mapping_source": "local",
+    "linked_rule_count": 0,
+    "last_used": "2026-03-20",
+    "last_updated": "2026-02-15",
+    "enabled": true
+  },
+  {
+    "canonical_merchant": "Coop",
+    "default_category": "Groceries",
+    "default_subcategory": "Supermarket",
+    "mapping_source": "manual_override",
+    "linked_rule_count": 0,
+    "last_used": "2026-03-26",
+    "last_updated": "2026-03-27",
+    "enabled": true
+  }
+]

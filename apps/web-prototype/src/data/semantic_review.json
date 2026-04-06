@@ -1,0 +1,54 @@
+[
+  {
+    "candidate_id": "sem_001",
+    "priority_score": 98,
+    "review_bucket": "blocking_monthly_reporting",
+    "current_financial_role": "unknown",
+    "planning_role": "unknown",
+    "raw_description": "CARD BILL PAYMENT VISA MARCH",
+    "canonical_merchant": "UBS Cards",
+    "signed_amount": -1840.0,
+    "semantic_reason": "Could be a settlement rather than operating spend and materially affects monthly rollups.",
+    "semantic_source": "manual_override",
+    "month": "2026-03"
+  },
+  {
+    "candidate_id": "sem_002",
+    "priority_score": 86,
+    "review_bucket": "transfer_vs_expense",
+    "current_financial_role": "transfer",
+    "planning_role": "settlement",
+    "raw_description": "INTERNAL TRANSFER SAVINGS POCKET",
+    "canonical_merchant": "Internal Transfer",
+    "signed_amount": -1500.0,
+    "semantic_reason": "Own-account movement likely valid but should remain separate from expenses.",
+    "semantic_source": "heuristic",
+    "month": "2026-03"
+  },
+  {
+    "candidate_id": "sem_003",
+    "priority_score": 74,
+    "review_bucket": "cash_handling",
+    "current_financial_role": "cash_withdrawal",
+    "planning_role": "non_operational",
+    "raw_description": "ATM WITHDRAWAL UBS BERN",
+    "canonical_merchant": "UBS ATM",
+    "signed_amount": -200.0,
+    "semantic_reason": "Cash movement is classified but still shown for human traceability.",
+    "semantic_source": "deterministic",
+    "month": "2026-03"
+  },
+  {
+    "candidate_id": "sem_004",
+    "priority_score": 62,
+    "review_bucket": "low_confidence_expense",
+    "current_financial_role": "expense",
+    "planning_role": "variable_recurring",
+    "raw_description": "TWINT GROCERY COOP BASEL",
+    "canonical_merchant": "Coop",
+    "signed_amount": -112.45,
+    "semantic_reason": "Expense classification is likely right but category and payment channel are still low-confidence.",
+    "semantic_source": "heuristic",
+    "month": "2026-03"
+  }
+]

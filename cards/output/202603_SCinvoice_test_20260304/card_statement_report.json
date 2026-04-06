@@ -1,0 +1,91 @@
+{
+  "statement": "202603_SCinvoice_test_20260304",
+  "metadata": {
+    "statement_key": "202603_SCinvoice_test_20260304",
+    "period_key": "202603",
+    "issuer_code": "SCinvoice",
+    "issuer_name": "Swisscard",
+    "source_format": "swisscard_csv_v1",
+    "statement_period_start": "2026-02-01",
+    "statement_period_end": "2026-03-04",
+    "statement_date": "2026-03-04",
+    "due_date": "2026-03-20",
+    "debit_date": null,
+    "account_holder": "Test Holder",
+    "account_number": null,
+    "card_account_identifier": "40007633163",
+    "card_product": "Swiss Miles & More Gold",
+    "currency": "CHF",
+    "previous_balance": "0.00",
+    "payment_amount": "0.00",
+    "new_transactions_total": "95.00",
+    "statement_total_amount": "95.00",
+    "spending_limit": null,
+    "minimum_payment": null,
+    "cardholder_totals": []
+  },
+  "pdf_audit": {
+    "issuer_name": "Swisscard",
+    "page_count": 1,
+    "extracted_text_characters": 0,
+    "statement_period_start": "2026-02-01",
+    "statement_period_end": "2026-03-04",
+    "statement_date": "2026-03-04",
+    "due_date": "2026-03-20",
+    "debit_date": null,
+    "account_holder": "Test Holder",
+    "account_number": null,
+    "card_account_identifier": "40007633163",
+    "card_product": "Swiss Miles & More Gold",
+    "currency": "CHF",
+    "previous_balance": "0.00",
+    "payment_amount": "0.00",
+    "new_transactions_total": "95.00",
+    "statement_total_amount": "95.00",
+    "minimum_payment": null,
+    "cardholder_totals": []
+  },
+  "document_comparison": {
+    "issuer_name": "Swisscard",
+    "statement_key": "202603_SCinvoice_test_20260304",
+    "pdf_statement_total_amount": null,
+    "csv_statement_total_amount": "95.00",
+    "pdf_previous_balance": null,
+    "csv_previous_balance": "0.00",
+    "pdf_payment_amount": null,
+    "csv_payment_amount": "0.00",
+    "pdf_new_transactions_total": null,
+    "csv_new_transactions_total": "95.00",
+    "pdf_row_count_hint": null,
+    "csv_row_count": 1,
+    "row_type_counts": {},
+    "cardholder_counts": {}
+  },
+  "import_result": {
+    "statement_id": 1,
+    "import_run_id": 1,
+    "processing_status": "completed",
+    "duplicate_status": "ingested",
+    "total_rows": 1,
+    "inserted_transactions": 1,
+    "duplicate_transactions": 0,
+    "overlap_summary": {
+      "duplicate_statement_detected": false,
+      "overlap_type": "ingested",
+      "duplicate_rows_detected": 0,
+      "inserted_rows": 1,
+      "has_prior_history": false,
+      "statement_key": "202603_SCinvoice_test_20260304"
+    }
+  },
+  "summary": {
+    "transaction_count": 1,
+    "row_type_counts": {
+      "purchase": 1
+    },
+    "issuer_counts": {
+      "Swisscard": 1
+    },
+    "cardholder_counts": {}
+  }
+}

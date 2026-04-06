@@ -1,0 +1,97 @@
+{
+  "statement": "202510_SCinvoice",
+  "metadata": {
+    "statement_key": "202510_SCinvoice_40007633163_20251004",
+    "period_key": "202510",
+    "issuer_code": "SCinvoice",
+    "issuer_name": "Swisscard",
+    "source_format": "swisscard_csv_v1",
+    "statement_period_start": "2025-09-05",
+    "statement_period_end": "2025-10-04",
+    "statement_date": "2025-10-04",
+    "due_date": "2025-10-26",
+    "debit_date": null,
+    "account_holder": "LEANDRODESOUZAMASTANTUONO",
+    "account_number": "40007633163",
+    "card_account_identifier": "40007633163",
+    "card_product": "Swiss Miles & More Gold",
+    "currency": "CHF",
+    "previous_balance": "3863.85",
+    "payment_amount": "3863.85",
+    "new_transactions_total": "3537.60",
+    "statement_total_amount": "3537.60",
+    "spending_limit": null,
+    "minimum_payment": "88.45",
+    "cardholder_totals": []
+  },
+  "pdf_audit": {
+    "issuer_name": "Swisscard",
+    "page_count": 6,
+    "extracted_text_characters": 13046,
+    "statement_period_start": "2025-09-05",
+    "statement_period_end": "2025-10-04",
+    "statement_date": "2025-10-04",
+    "due_date": "2025-10-26",
+    "debit_date": null,
+    "account_holder": "LEANDRODESOUZAMASTANTUONO",
+    "account_number": "40007633163",
+    "card_account_identifier": "40007633163",
+    "card_product": "Swiss Miles & More Gold",
+    "currency": "CHF",
+    "previous_balance": "3863.85",
+    "payment_amount": "3863.85",
+    "new_transactions_total": "3537.60",
+    "statement_total_amount": "3537.60",
+    "minimum_payment": "88.45",
+    "cardholder_totals": []
+  },
+  "document_comparison": {
+    "issuer_name": "Swisscard",
+    "statement_key": "202510_SCinvoice_40007633163_20251004",
+    "pdf_statement_total_amount": "3537.60",
+    "csv_statement_total_amount": null,
+    "pdf_previous_balance": "3863.85",
+    "csv_previous_balance": null,
+    "pdf_payment_amount": "3863.85",
+    "csv_payment_amount": "3863.85",
+    "pdf_new_transactions_total": "3537.60",
+    "csv_new_transactions_total": "3537.60",
+    "pdf_row_count_hint": null,
+    "csv_row_count": 124,
+    "row_type_counts": {
+      "refund": 2,
+      "purchase": 121,
+      "payment": 1
+    },
+    "cardholder_counts": {}
+  },
+  "import_result": {
+    "statement_id": 25,
+    "import_run_id": 151,
+    "processing_status": "completed",
+    "duplicate_status": "full_duplicate_statement",
+    "total_rows": 124,
+    "inserted_transactions": 0,
+    "duplicate_transactions": 124,
+    "overlap_summary": {
+      "duplicate_statement_detected": true,
+      "overlap_type": "full_duplicate_statement",
+      "duplicate_rows_detected": 124,
+      "inserted_rows": 0,
+      "has_prior_history": true,
+      "statement_key": "202510_SCinvoice_40007633163_20251004"
+    }
+  },
+  "summary": {
+    "transaction_count": 124,
+    "row_type_counts": {
+      "refund": 2,
+      "purchase": 121,
+      "payment": 1
+    },
+    "issuer_counts": {
+      "Swisscard": 124
+    },
+    "cardholder_counts": {}
+  }
+}

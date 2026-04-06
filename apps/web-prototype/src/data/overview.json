@@ -1,0 +1,81 @@
+{
+  "selected_batch": "20260404",
+  "account_label": "UBS Joint CHF Account",
+  "statement_period": "2026-03-01 to 2026-03-31",
+  "processing_state": "Read-only prototype using fixture data only",
+  "kpis": [
+    {
+      "label": "Reconciliation Status",
+      "value": "2 warnings",
+      "tone": "warning",
+      "detail": "124 rows matched, 2 flagged rows, 0 blocking failures"
+    },
+    {
+      "label": "Anomalies",
+      "value": "5 rows",
+      "tone": "warning",
+      "detail": "Includes unusual fees, duplicate-like card settlement, and date gaps"
+    },
+    {
+      "label": "Semantic Review",
+      "value": "7 candidates",
+      "tone": "danger",
+      "detail": "High-impact rows remain in unknown or settlement buckets"
+    },
+    {
+      "label": "Import Health",
+      "value": "3 recent batches",
+      "tone": "success",
+      "detail": "Latest batch processed and historical ledger continuity looks stable"
+    }
+  ],
+  "reconciliation_highlights": [
+    {
+      "title": "Opening balance row preserved",
+      "detail": "Balance brought forward is visibly separated from income and expense analytics.",
+      "tone": "success"
+    },
+    {
+      "title": "PDF/CSV comparison warning",
+      "detail": "Closing balance variance of CHF 0.05 flagged for manual review.",
+      "tone": "warning"
+    },
+    {
+      "title": "High-signal anomaly cluster",
+      "detail": "Two card bill settlements closely overlap a previous imported period.",
+      "tone": "danger"
+    }
+  ],
+  "semantic_highlights": [
+    {
+      "title": "Transfer versus expense ambiguity",
+      "detail": "Three internal movement rows still need semantic confirmation.",
+      "tone": "warning"
+    },
+    {
+      "title": "Manual overrides preserved",
+      "detail": "Two historical role overrides would remain additive in later phases.",
+      "tone": "neutral"
+    }
+  ],
+  "monthly_preview": [
+    {
+      "month": "2026-01",
+      "income": 8240.0,
+      "expense": 5125.4,
+      "net_operating_cashflow": 3114.6
+    },
+    {
+      "month": "2026-02",
+      "income": 8240.0,
+      "expense": 5472.1,
+      "net_operating_cashflow": 2767.9
+    },
+    {
+      "month": "2026-03",
+      "income": 8240.0,
+      "expense": 5630.9,
+      "net_operating_cashflow": 2609.1
+    }
+  ]
+}
