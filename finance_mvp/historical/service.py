@@ -253,6 +253,19 @@ def list_import_history(bank_root: Path) -> tuple[dict[str, object], ...]:
     return tuple(history)
 
 
+def refresh_historical_account_views(bank_root: Path, account_id: int) -> None:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    account = repository.fetch_account_by_id(account_id)
+    if account is None:
+        return
+    _refresh_account_financial_views(repository, account)
+
+
+def refresh_import_batch_summary(bank_root: Path, import_batch_id: int) -> None:
+    repository = HistoricalLedgerRepository(bank_root / "categorization.sqlite3")
+    _refresh_batch_summary(repository, import_batch_id)
+
+
 def list_monthly_account_summaries(
     bank_root: Path,
     *,

@@ -517,6 +517,37 @@ The workbook should help validate:
 - category summaries
 - diagnostics/coverage
 
+## Operational UI / Data Test Validation Policy
+
+This is a permanent repository rule for operational UI/data changes.
+
+### Prohibited broad pytest runs
+
+Never run broad pytest selections over:
+- `tests/test_operations_app.py`
+- `tests/test_operations_data.py`
+- both files together
+- any broad selection that includes those files
+
+### Required validation order
+
+For operational UI/data changes, always validate in this order:
+1. run `python -m py_compile` on changed Python files and changed test files
+2. inspect changed tests and identify only the exact tests added or modified for the current change
+3. run only those exact node ids with `python -m pytest <exact node ids> -q -p no:cacheprovider`
+4. optionally run only a tiny non-GUI smoke when needed
+
+### Reason
+
+Broad runs on these operational UI/data files are not reliable in this environment.
+They often hang or linger after useful output.
+Focused validation is the project standard unless a broader run is explicitly requested.
+
+### Default validation standard
+
+`py_compile` plus focused exact-test execution is the default validation path for small additive FinanceAgentMVP changes.
+Broader regression runs must be explicitly justified.
+
 ## Persistence / Database Guardrails
 
 This project is not in a database rewrite phase. Persistence changes must be conservative, additive, and backward-compatible.
@@ -724,3 +755,40 @@ Phase 4 is complete when:
 - minimal useful card detail is persisted
 - normalized outputs are generated for validation
 - the existing bank-account pipeline remains untouched
+
+## Ultrareview Prep Guidance
+
+This repository may be prepared for deep review in Claude Code or Codex. Keep review-prep changes conservative and low-noise.
+
+### Current desktop surfaces
+
+- `launch_operational_review.py` is the recommended daily-use desktop surface.
+- `main.py` is the legacy UI plus CLI/export surface.
+- `launch_audit_review.py` is the specialized audit/review surface.
+
+### Review-scope prioritization
+
+Default review focus should stay on:
+
+- `finance_mvp/`
+- desktop entrypoints
+- tests
+- high-signal runtime docs
+
+Do not let review effort get dominated by unrelated sidecar churn such as:
+
+- browser prototype deletions under `apps/web-prototype`
+- plugin assets under `plugins/`
+- tracked generated outputs
+- raw financial files unless they are the explicit review target
+
+### Sensitive-data caution
+
+Treat these as potentially sensitive:
+
+- raw bank statement files under `bank/`
+- raw card statement files under `cards/`
+- generated outputs under `bank/output/` and `cards/output/`
+- local SQLite state
+
+Prefer redacted examples in external review contexts.

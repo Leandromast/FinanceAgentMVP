@@ -10,6 +10,7 @@ from finance_mvp.categorization.web_review import (
     apply_bank_web_review_decisions,
     apply_card_web_review_decisions,
 )
+from finance_mvp.domain.models import CategoryDefinition
 from finance_mvp.historical.repository import HistoricalLedgerRepository
 from finance_mvp.historical.service import list_import_history, list_monthly_financial_view
 from finance_mvp.recurrence.service import build_recurrence_analysis
@@ -84,9 +85,27 @@ class DuplicateAuditRow:
     source_system: str
     severity: str
     record_key: str
+    issue_type: str
     batch_reference: str
     description: str
     detail: str
+    canonical_record_key: str
+
+
+@dataclass(frozen=True)
+class GroupingRuleRecord:
+    grouping_rule_id: int
+    source_scope: str
+    template_key: str
+    group_label: str
+    category: str
+    subcategory: str
+    canonical_merchant: str
+    description_contains: str
+    amount_operator: str
+    amount_value: Decimal | None
+    created_at: str | None = None
+    updated_at: str | None = None
 
 
 class AuditStateRepository:
@@ -115,6 +134,36 @@ class AuditStateRepository:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS grouping_rules (
+                    grouping_rule_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source_scope TEXT NOT NULL,
+                    template_key TEXT NOT NULL,
+                    group_label TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT '',
+                    subcategory TEXT NOT NULL DEFAULT '',
+                    canonical_merchant TEXT NOT NULL,
+                    description_contains TEXT NOT NULL DEFAULT '',
+                    amount_operator TEXT NOT NULL DEFAULT '',
+                    amount_value TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            grouping_rule_columns = {
+                row["name"]
+                for row in connection.execute("PRAGMA table_info(grouping_rules)").fetchall()
+            }
+            if "category" not in grouping_rule_columns:
+                connection.execute(
+                    "ALTER TABLE grouping_rules ADD COLUMN category TEXT NOT NULL DEFAULT ''"
+                )
+            if "subcategory" not in grouping_rule_columns:
+                connection.execute(
+                    "ALTER TABLE grouping_rules ADD COLUMN subcategory TEXT NOT NULL DEFAULT ''"
+                )
             connection.commit()
         finally:
             connection.close()
@@ -164,6 +213,94 @@ class AuditStateRepository:
         finally:
             connection.close()
 
+    def list_grouping_rules(self) -> tuple[GroupingRuleRecord, ...]:
+        connection = self._connect()
+        try:
+            rows = connection.execute(
+                """
+                SELECT
+                    grouping_rule_id,
+                    source_scope,
+                    template_key,
+                    group_label,
+                    category,
+                    subcategory,
+                    canonical_merchant,
+                    description_contains,
+                    amount_operator,
+                    amount_value,
+                    created_at,
+                    updated_at
+                FROM grouping_rules
+                ORDER BY grouping_rule_id ASC
+                """
+            ).fetchall()
+        finally:
+            connection.close()
+        return tuple(
+            GroupingRuleRecord(
+                grouping_rule_id=int(row["grouping_rule_id"]),
+                source_scope=str(row["source_scope"] or ""),
+                template_key=str(row["template_key"] or ""),
+                group_label=str(row["group_label"] or ""),
+                category=str(row["category"] or ""),
+                subcategory=str(row["subcategory"] or ""),
+                canonical_merchant=str(row["canonical_merchant"] or ""),
+                description_contains=str(row["description_contains"] or ""),
+                amount_operator=str(row["amount_operator"] or ""),
+                amount_value=None if row["amount_value"] in (None, "") else Decimal(str(row["amount_value"])),
+                created_at=str(row["created_at"] or ""),
+                updated_at=str(row["updated_at"] or ""),
+            )
+            for row in rows
+        )
+
+    def create_grouping_rule(
+        self,
+        *,
+        source_scope: str,
+        template_key: str,
+        group_label: str,
+        category: str,
+        subcategory: str,
+        canonical_merchant: str,
+        description_contains: str = "",
+        amount_operator: str = "",
+        amount_value: Decimal | None = None,
+    ) -> int:
+        connection = self._connect()
+        try:
+            cursor = connection.execute(
+                """
+                INSERT INTO grouping_rules (
+                    source_scope,
+                    template_key,
+                    group_label,
+                    category,
+                    subcategory,
+                    canonical_merchant,
+                    description_contains,
+                    amount_operator,
+                    amount_value
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    source_scope,
+                    template_key,
+                    group_label,
+                    category,
+                    subcategory,
+                    canonical_merchant,
+                    description_contains,
+                    amount_operator,
+                    None if amount_value is None else str(amount_value),
+                ),
+            )
+            connection.commit()
+            return int(cursor.lastrowid)
+        finally:
+            connection.close()
+
 
 class AuditDataService:
     def __init__(self, project_root: Path, *, bank_root: Path | None = None, cards_root: Path | None = None) -> None:
@@ -173,14 +310,56 @@ class AuditDataService:
         self.audit_state = AuditStateRepository(self.project_root / "audit.sqlite3")
 
     def category_choices(self) -> tuple[str, ...]:
-        database_path = self.bank_root / "categorization.sqlite3"
-        if not database_path.exists():
-            return ()
-        repository = CategorizationRepository(database_path)
         labels = []
-        for item in repository.fetch_categories():
+        for item in self.category_definitions():
             labels.append(item.category if not item.subcategory else f"{item.category} / {item.subcategory}")
         return tuple(sorted(set(labels)))
+
+    def category_definitions(self) -> tuple[CategoryDefinition, ...]:
+        definitions: dict[tuple[str, str], CategoryDefinition] = {}
+        for database_path in (
+            self.bank_root / "categorization.sqlite3",
+            self.cards_root / "card_categorization.sqlite3",
+        ):
+            if not database_path.exists():
+                continue
+            repository = CategorizationRepository(database_path)
+            for item in repository.fetch_categories():
+                definitions[(item.category, item.subcategory)] = item
+        return tuple(sorted(definitions.values(), key=lambda item: (item.category, item.subcategory)))
+
+    def list_grouping_rules(self) -> tuple[GroupingRuleRecord, ...]:
+        return self.audit_state.list_grouping_rules()
+
+    def create_grouping_rule(
+        self,
+        *,
+        source_scope: str,
+        template_key: str,
+        group_label: str,
+        category: str,
+        subcategory: str,
+        canonical_merchant: str,
+        description_contains: str = "",
+        amount_operator: str = "",
+        amount_value: Decimal | None = None,
+    ) -> int:
+        self._persist_category_definition(
+            source_scope=source_scope,
+            category=category,
+            subcategory=subcategory,
+        )
+        return self.audit_state.create_grouping_rule(
+            source_scope=source_scope,
+            template_key=template_key,
+            group_label=group_label,
+            category=category,
+            subcategory=subcategory,
+            canonical_merchant=canonical_merchant,
+            description_contains=description_contains,
+            amount_operator=amount_operator,
+            amount_value=amount_value,
+        )
 
     def load_summary_metrics(self) -> dict[str, object]:
         transactions = self.load_transaction_rows()
@@ -200,9 +379,9 @@ class AuditDataService:
 
     def load_transaction_rows(self) -> tuple[TransactionAuditRow, ...]:
         audit_states = self.audit_state.list_states()
-        group_labels = self._build_group_labels()
-        rows = list(self._load_bank_transaction_rows(audit_states, group_labels))
-        rows.extend(self._load_card_transaction_rows(audit_states, group_labels))
+        grouping_matches = self._build_grouping_matches()
+        rows = list(self._load_bank_transaction_rows(audit_states, grouping_matches))
+        rows.extend(self._load_card_transaction_rows(audit_states, grouping_matches))
         rows.sort(key=lambda item: (item.booking_date or item.value_date, item.record_key), reverse=True)
         return tuple(rows)
 
@@ -244,29 +423,41 @@ class AuditDataService:
         rows: list[DuplicateAuditRow] = []
         if (self.bank_root / "categorization.sqlite3").exists():
             repository = HistoricalLedgerRepository(self.bank_root / "categorization.sqlite3")
-            for history in list_import_history(self.bank_root):
-                if history["duplicate_transaction_count"] > 0 or history["overlap_warning"]:
+            connection = sqlite3.connect(self.bank_root / "categorization.sqlite3")
+            connection.row_factory = sqlite3.Row
+            try:
+                for history in list_import_history(self.bank_root):
+                    if history["duplicate_transaction_count"] > 0 or history["overlap_warning"]:
+                        rows.append(
+                            DuplicateAuditRow(
+                                source_system="bank",
+                                severity="high" if history["duplicate_transaction_count"] else "warning",
+                                record_key=f"bank-batch:{history['batch_id']}",
+                                issue_type="batch_overlap",
+                                batch_reference=str(history["batch_date"]),
+                                description=f"Bank batch {history['batch_date']}",
+                                detail=f"duplicates={history['duplicate_transaction_count']} | overlap_status={history['overlap_status']}",
+                                canonical_record_key=self._find_bank_duplicate_canonical_record_key(
+                                    connection,
+                                    int(history["batch_id"]),
+                                ),
+                            ),
+                        )
+                for repair in repository.list_transaction_repairs():
                     rows.append(
                         DuplicateAuditRow(
                             source_system="bank",
-                            severity="high" if history["duplicate_transaction_count"] else "warning",
-                            record_key=f"bank-batch:{history['batch_id']}",
-                            batch_reference=str(history["batch_date"]),
-                            description=f"Bank batch {history['batch_date']}",
-                            detail=f"duplicates={history['duplicate_transaction_count']} | overlap_status={history['overlap_status']}",
+                            severity="high",
+                            record_key=f"bank-repair:{int(repair['repair_id'])}",
+                            issue_type="repair",
+                            batch_reference=str(repair["repaired_batch_id"] or ""),
+                            description=f"Duplicate repair {int(repair['repair_id'])}",
+                            detail=f"canonical={repair['canonical_historical_transaction_id']} | duplicate={repair['duplicate_historical_transaction_id']} | reason={repair['reason']}",
+                            canonical_record_key=f"bank:{int(repair['canonical_historical_transaction_id'])}",
                         )
                     )
-            for repair in repository.list_transaction_repairs():
-                rows.append(
-                    DuplicateAuditRow(
-                        source_system="bank",
-                        severity="high",
-                        record_key=f"bank-repair:{int(repair['repair_id'])}",
-                        batch_reference=str(repair["repaired_batch_id"] or ""),
-                        description=f"Duplicate repair {int(repair['repair_id'])}",
-                        detail=f"canonical={repair['canonical_historical_transaction_id']} | duplicate={repair['duplicate_historical_transaction_id']} | reason={repair['reason']}",
-                    )
-                )
+            finally:
+                connection.close()
         if (self.cards_root / "cards.sqlite3").exists():
             connection = sqlite3.connect(self.cards_root / "cards.sqlite3")
             connection.row_factory = sqlite3.Row
@@ -279,21 +470,64 @@ class AuditDataService:
                     ORDER BY imported_at DESC, card_import_run_id DESC
                     """
                 ).fetchall()
+                for item in imports:
+                    rows.append(
+                        DuplicateAuditRow(
+                            source_system="card",
+                            severity="high" if int(item["duplicate_transaction_count"] or 0) else "warning",
+                            record_key=f"card-run:{int(item['card_import_run_id'])}",
+                            issue_type="import_run",
+                            batch_reference=str(item["statement_key"] or ""),
+                            description=f"Card import {item['statement_key']}",
+                            detail=f"duplicate_status={item['duplicate_status']} | duplicates={int(item['duplicate_transaction_count'] or 0)}",
+                            canonical_record_key=self._find_card_duplicate_canonical_record_key(
+                                connection,
+                                int(item["card_import_run_id"]),
+                            ),
+                        ),
+                    )
             finally:
                 connection.close()
-            for item in imports:
-                rows.append(
-                    DuplicateAuditRow(
-                        source_system="card",
-                        severity="high" if int(item["duplicate_transaction_count"] or 0) else "warning",
-                        record_key=f"card-run:{int(item['card_import_run_id'])}",
-                        batch_reference=str(item["statement_key"] or ""),
-                        description=f"Card import {item['statement_key']}",
-                        detail=f"duplicate_status={item['duplicate_status']} | duplicates={int(item['duplicate_transaction_count'] or 0)}",
-                    )
-                )
         rows.sort(key=lambda item: (item.source_system, item.batch_reference, item.record_key))
         return tuple(rows)
+
+    @staticmethod
+    def _find_bank_duplicate_canonical_record_key(connection: sqlite3.Connection, batch_id: int) -> str:
+        row = connection.execute(
+            """
+            SELECT l.historical_transaction_id
+            FROM batch_transaction_links l
+            JOIN historical_transactions h ON h.historical_transaction_id = l.historical_transaction_id
+            WHERE l.import_batch_id = ?
+              AND l.link_status = 'duplicate'
+              AND l.historical_transaction_id IS NOT NULL
+              AND h.record_status = 'active'
+            ORDER BY l.source_row_number, l.historical_transaction_id
+            LIMIT 1
+            """,
+            (batch_id,),
+        ).fetchone()
+        if row is None:
+            return ""
+        return f"bank:{int(row['historical_transaction_id'])}"
+
+    @staticmethod
+    def _find_card_duplicate_canonical_record_key(connection: sqlite3.Connection, import_run_id: int) -> str:
+        row = connection.execute(
+            """
+            SELECT l.card_transaction_id
+            FROM card_transaction_links l
+            WHERE l.card_import_run_id = ?
+              AND l.link_status = 'duplicate'
+              AND l.card_transaction_id IS NOT NULL
+            ORDER BY l.source_row_number, l.card_transaction_id
+            LIMIT 1
+            """,
+            (import_run_id,),
+        ).fetchone()
+        if row is None:
+            return ""
+        return f"card:{int(row['card_transaction_id'])}"
 
     def load_group_rows(self) -> tuple[dict[str, object], ...]:
         database_path = self.bank_root / "categorization.sqlite3"
@@ -338,8 +572,18 @@ class AuditDataService:
             source_system, identifier = self._split_record_key(record_key)
             row_updated = False
             if source_system == "bank" and self._save_bank_transaction_category(int(identifier), category, subcategory):
+                self._persist_category_definition(
+                    source_scope="bank",
+                    category=category,
+                    subcategory=subcategory,
+                )
                 row_updated = True
             if source_system == "card" and self._save_card_transaction_category(int(identifier), category, subcategory):
+                self._persist_category_definition(
+                    source_scope="card",
+                    category=category,
+                    subcategory=subcategory,
+                )
                 row_updated = True
             if row_updated:
                 self.audit_state.upsert_review_state(
@@ -392,7 +636,7 @@ class AuditDataService:
     def _load_bank_transaction_rows(
         self,
         audit_states: dict[str, sqlite3.Row],
-        group_labels: dict[str, str],
+        grouping_matches: dict[str, GroupingRuleRecord],
     ) -> tuple[TransactionAuditRow, ...]:
         database_path = self.bank_root / "categorization.sqlite3"
         if not database_path.exists():
@@ -496,7 +740,7 @@ class AuditDataService:
                     seen_in_batches_count=int(row["seen_in_batches_count"] or 0),
                     duplicate_import_flag=bool(row["duplicate_import_flag"]),
                     audit_state=audit_state,
-                    group_labels=group_labels,
+                    grouping_rule=grouping_matches.get(record_key),
                 )
             )
         return tuple(payload)
@@ -504,7 +748,7 @@ class AuditDataService:
     def _load_card_transaction_rows(
         self,
         audit_states: dict[str, sqlite3.Row],
-        group_labels: dict[str, str],
+        grouping_matches: dict[str, GroupingRuleRecord],
     ) -> tuple[TransactionAuditRow, ...]:
         ledger_path = self.cards_root / "cards.sqlite3"
         categorization_path = self.cards_root / "card_categorization.sqlite3"
@@ -594,7 +838,7 @@ class AuditDataService:
                     seen_in_batches_count=1,
                     duplicate_import_flag=False,
                     audit_state=audit_state,
-                    group_labels=group_labels,
+                    grouping_rule=grouping_matches.get(record_key),
                 )
             )
         return tuple(payload)
@@ -634,11 +878,19 @@ class AuditDataService:
         seen_in_batches_count: int,
         duplicate_import_flag: bool,
         audit_state: sqlite3.Row | None,
-        group_labels: dict[str, str],
+        grouping_rule: GroupingRuleRecord | None,
     ) -> TransactionAuditRow:
         validation_status = "" if audit_state is None else str(audit_state["validation_status"] or "")
         validation_note = "" if audit_state is None else str(audit_state["note"] or "")
         group_override = "" if audit_state is None else str(audit_state["group_override"] or "")
+        group_label = "" if grouping_rule is None else str(grouping_rule.group_label or "")
+        has_grouping_category = grouping_rule is not None and bool(str(grouping_rule.category or "").strip())
+        if has_grouping_category and not user_override and category_source != "manual_override":
+            category = str(grouping_rule.category or "")
+            subcategory = str(grouping_rule.subcategory or "")
+            category_source = "grouping_rule"
+            knowledge_source = f"operator_grouping_rule:{grouping_rule.grouping_rule_id}"
+            confidence = Decimal("1.00")
         suspicious = needs_review or category_source == "uncategorized" or duplicate_flag or review_state in {"queued", "pending"}
         return TransactionAuditRow(
             record_key=record_key,
@@ -669,7 +921,7 @@ class AuditDataService:
             user_override=user_override,
             validation_status=validation_status,
             validation_note=validation_note,
-            group_label=group_labels.get(record_key, ""),
+            group_label=group_label,
             group_override=group_override,
             review_state=review_state,
             semantic_source=semantic_source,
@@ -679,8 +931,36 @@ class AuditDataService:
             duplicate_import_flag=duplicate_import_flag,
         )
 
-    def _build_group_labels(self) -> dict[str, str]:
+    def _build_grouping_matches(self) -> dict[str, GroupingRuleRecord]:
         database_path = self.bank_root / "categorization.sqlite3"
+        matches: dict[str, GroupingRuleRecord] = {}
+        operator_rules = self.audit_state.list_grouping_rules()
+        if operator_rules:
+            grouped_rows = self._load_operator_group_match_rows()
+            for item in grouped_rows:
+                matched_rule = self._match_grouping_rule(item, operator_rules)
+                if matched_rule is not None:
+                    matches[str(item["record_key"])] = matched_rule
+
+        recurrence_labels = self._build_recurrence_group_labels(database_path)
+        for record_key, label in recurrence_labels.items():
+            if record_key in matches:
+                continue
+            matches[record_key] = GroupingRuleRecord(
+                grouping_rule_id=0,
+                source_scope="bank",
+                template_key="recurrence",
+                group_label=label,
+                category="",
+                subcategory="",
+                canonical_merchant="",
+                description_contains="",
+                amount_operator="",
+                amount_value=None,
+            )
+        return matches
+
+    def _build_recurrence_group_labels(self, database_path: Path) -> dict[str, str]:
         if not database_path.exists():
             return {}
         repository = HistoricalLedgerRepository(database_path)
@@ -740,6 +1020,140 @@ class AuditDataService:
                     }
                 )
         return tuple(rows)
+
+    def _load_operator_group_match_rows(self) -> tuple[dict[str, object], ...]:
+        rows: list[dict[str, object]] = []
+        database_path = self.bank_root / "categorization.sqlite3"
+        if database_path.exists():
+            connection = sqlite3.connect(database_path)
+            connection.row_factory = sqlite3.Row
+            try:
+                bank_rows = connection.execute(
+                    """
+                    SELECT
+                        h.historical_transaction_id,
+                        COALESCE(h.canonical_merchant, h.raw_description) AS merchant_value,
+                        h.raw_description,
+                        h.signed_amount
+                    FROM historical_transactions h
+                    WHERE h.record_status = 'active'
+                    """
+                ).fetchall()
+            finally:
+                connection.close()
+            for row in bank_rows:
+                rows.append(
+                    {
+                        "record_key": f"bank:{int(row['historical_transaction_id'])}",
+                        "source_system": "bank",
+                        "merchant_value": str(row["merchant_value"] or ""),
+                        "raw_description": str(row["raw_description"] or ""),
+                        "amount_abs": abs(Decimal(str(row["signed_amount"] or "0.00"))),
+                    }
+                )
+
+        ledger_path = self.cards_root / "cards.sqlite3"
+        categorization_path = self.cards_root / "card_categorization.sqlite3"
+        if ledger_path.exists():
+            connection = sqlite3.connect(ledger_path)
+            connection.row_factory = sqlite3.Row
+            try:
+                if categorization_path.exists():
+                    connection.execute("ATTACH DATABASE ? AS card_cat", (categorization_path.as_posix(),))
+                    card_rows = connection.execute(
+                        """
+                        SELECT
+                            ct.card_transaction_id,
+                            COALESCE(card_cat.category_assignments.canonical_merchant, ct.merchant, ct.raw_description)
+                                AS merchant_value,
+                            ct.raw_description,
+                            ct.signed_amount
+                        FROM card_transactions ct
+                        LEFT JOIN card_statements cs ON cs.card_statement_id = ct.first_seen_statement_id
+                        LEFT JOIN card_cat.category_assignments
+                            ON card_cat.category_assignments.batch_date = cs.statement_key
+                           AND card_cat.category_assignments.source_row_number = ct.source_row_number
+                        """
+                    ).fetchall()
+                else:
+                    card_rows = connection.execute(
+                        """
+                        SELECT
+                            ct.card_transaction_id,
+                            COALESCE(ct.merchant, ct.raw_description) AS merchant_value,
+                            ct.raw_description,
+                            ct.signed_amount
+                        FROM card_transactions ct
+                        """
+                    ).fetchall()
+            finally:
+                connection.close()
+            for row in card_rows:
+                rows.append(
+                    {
+                        "record_key": f"card:{int(row['card_transaction_id'])}",
+                        "source_system": "card",
+                        "merchant_value": str(row["merchant_value"] or ""),
+                        "raw_description": str(row["raw_description"] or ""),
+                        "amount_abs": abs(Decimal(str(row["signed_amount"] or "0.00"))),
+                    }
+                )
+        return tuple(rows)
+
+    def _match_grouping_rule(
+        self,
+        item: dict[str, object],
+        rules: tuple[GroupingRuleRecord, ...],
+    ) -> GroupingRuleRecord | None:
+        sorted_rules = sorted(
+            rules,
+            key=lambda rule: (
+                -self._grouping_rule_specificity(rule),
+                -(0 if rule.source_scope == "both" else 1),
+                -rule.grouping_rule_id,
+            ),
+        )
+        for rule in sorted_rules:
+            if not self._grouping_rule_scope_matches(rule.source_scope, str(item["source_system"] or "")):
+                continue
+            if self._normalize_text(rule.canonical_merchant) != self._normalize_text(str(item["merchant_value"] or "")):
+                continue
+            description_contains = self._normalize_text(rule.description_contains)
+            raw_description = self._normalize_text(str(item["raw_description"] or ""))
+            if description_contains and description_contains not in raw_description:
+                continue
+            amount_operator = str(rule.amount_operator or "").strip()
+            if amount_operator:
+                amount_abs = Decimal(str(item["amount_abs"] or "0.00"))
+                if rule.amount_value is None:
+                    continue
+                if amount_operator == "=" and amount_abs != rule.amount_value:
+                    continue
+                if amount_operator == ">=" and amount_abs < rule.amount_value:
+                    continue
+                if amount_operator == "<=" and amount_abs > rule.amount_value:
+                    continue
+            return rule
+        return None
+
+    @staticmethod
+    def _grouping_rule_scope_matches(source_scope: str, source_system: str) -> bool:
+        normalized_scope = str(source_scope or "").strip().lower()
+        normalized_source = str(source_system or "").strip().lower()
+        return normalized_scope == "both" or normalized_scope == normalized_source
+
+    @staticmethod
+    def _grouping_rule_specificity(rule: GroupingRuleRecord) -> int:
+        score = 1
+        if str(rule.description_contains or "").strip():
+            score += 1
+        if str(rule.amount_operator or "").strip():
+            score += 1
+        return score
+
+    @staticmethod
+    def _normalize_text(value: str) -> str:
+        return " ".join(str(value or "").strip().lower().split())
 
     def _match_candidate(self, item: dict[str, object], candidates: list[tuple[int, object]]):
         for account_id, candidate in candidates:
@@ -872,6 +1286,25 @@ class AuditDataService:
     def _merchant_basis(canonical_merchant: str, raw_description: str) -> str:
         value = canonical_merchant or raw_description
         return " ".join("".join(ch if ch.isalnum() else " " for ch in value.lower()).split())
+
+    def _persist_category_definition(self, *, source_scope: str, category: str, subcategory: str) -> None:
+        category_value = str(category or "").strip()
+        if not category_value:
+            raise ValueError("Category is required.")
+        subcategory_value = str(subcategory or "").strip()
+        normalized_scope = str(source_scope or "").strip().lower()
+        if normalized_scope not in {"bank", "card", "both"}:
+            raise ValueError(f"Unsupported source scope: {source_scope}")
+        targets: list[Path] = []
+        if normalized_scope in {"bank", "both"}:
+            targets.append(self.bank_root / "categorization.sqlite3")
+        if normalized_scope in {"card", "both"}:
+            targets.append(self.cards_root / "card_categorization.sqlite3")
+        for database_path in targets:
+            CategorizationRepository(database_path).upsert_category_definition(
+                category_value,
+                subcategory_value,
+            )
 
     @staticmethod
     def _payment_context(raw_description: str, payment_type: str) -> str:

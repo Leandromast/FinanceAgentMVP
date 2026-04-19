@@ -15,7 +15,6 @@ The following should clearly remain file-based:
 - raw bank statement inputs under `bank/`
 - batch-scoped audit exports under `bank/output/YYYYMMDD/`
 - ad hoc diagnostics under `diagnostics/`
-- web prototype snapshot JSON under `apps/web-prototype/src/data/`
 
 The main persistence gap is not the base ledger. It is higher-level derived review state that is still mostly export-driven:
 
@@ -70,7 +69,6 @@ Those datasets currently exist mainly as CSV, JSON, Markdown, or XLSX outputs. T
 | Web enrichment debug/failure reports | `diagnostics/*.md`, `diagnostics/*.json` | Markdown/JSON | temporary_diagnostic | no | no | no | none | Diagnostics for provider behavior, not operational product state. |
 | Fingerprint migration report | `diagnostics/fingerprint_migration_report.md` | Markdown | temporary_diagnostic | no | indirectly | no | none | Human-readable maintenance output. Underlying repair/fingerprint state is already persisted. |
 | Deduplication repair report | `diagnostics/deduplication_repair_*.md` | Markdown | temporary_diagnostic | no | indirectly | no | none | Human-readable report over already persisted repair rows and batch-link updates. |
-| Web prototype data snapshots | `apps/web-prototype/src/data/*.json` | JSON | derived_snapshot | no | no | no | none | Static presentation snapshots for the prototype, not authoritative state. Should not be treated as persistence. |
 | Reviewer notes from semantic template | only present in exported template column `review_note`; not persisted | CSV column | derived_snapshot | no | potentially | yes | high | Reviewer-entered context is currently discarded. If manual semantic review becomes operational, this should become first-class persisted review state. |
 | Semantic review status lifecycle | implied by suspects/candidates exports; not persisted | n/a | operational_state | no | yes | yes | high | There is no persisted notion of reviewed, dismissed, queued, deferred, or rationale-linked semantic cases. |
 | Monthly policy / inclusion views | implied by monthly summaries and workbook diagnostics; not persisted separately | derived in memory / exports | derived_snapshot | no | yes | yes | medium | Current monthly totals are persisted, but not richer role-based policy slices that future planning/reporting likely needs. |
@@ -132,9 +130,8 @@ The following should not be migrated now:
 - existing batch-scoped reconciliation exports such as `normalized_transactions.csv`, `reconciliation_report.json`, `audit_summary.txt`, and `document_comparison.json`
 - validation workbook output
 - diagnostics under `diagnostics/`
-- prototype snapshot JSON under `apps/web-prototype/src/data/`
 - existing SQLite schema or runtime persistence behavior
-- any persistence of transient UI state for the desktop app or web prototype
+- any persistence of transient UI state for the desktop app
 - any forecast, budget, or planning persistence beyond the current semantic and monthly ledger already implemented
 
 ## Read-Only Findings From Current Repository State

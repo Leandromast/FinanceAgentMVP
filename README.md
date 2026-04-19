@@ -294,6 +294,16 @@ This is important because monthly summaries should not treat:
 
 ## Desktop UI
 
+Three desktop entrypoints remain intentionally available:
+
+- `python launch_operational_review.py`: recommended daily-use surface for normal operations
+- `python main.py`: legacy UI kept intact for deeper reconciliation, historical ledger review, and full rule-authoring workflows
+- `python launch_audit_review.py`: specialized audit and review surface for cross-source review queues, duplicates, and audit-oriented inspection
+
+Exploratory browser prototype surfaces have been removed. Supported operator surfaces are desktop-only through the three entrypoints above.
+
+Use the operations UI by default for day-to-day batch selection, operational transaction review, suggestions, and lightweight rule or mapping governance. Switch to the legacy UI when you need the broader historical and legacy reconciliation screens that are still concentrated there. Use the audit UI when the task is explicitly audit-centric rather than daily operations.
+
 The reconciliation review remains unchanged as the integrity screen.
 
 The categorization tab is separate and adds:
@@ -568,13 +578,15 @@ Run the desktop UI:
 python main.py
 ```
 
+This remains the legacy desktop surface. Keep using it for deeper legacy reconciliation, historical-ledger inspection, monthly-summary review, semantic review, and full rule-authoring workflows that are not yet centered in the operations UI.
+
 Run the new parallel operations desktop UI without replacing the legacy UI:
 
 ```powershell
 python launch_operational_review.py
 ```
 
-This additive screen is the manual-maintenance console. It reuses the existing bank and card services and focuses on:
+This is the recommended daily-use desktop UI. It reuses the existing bank and card services and focuses on:
 
 - operational overview across bank batches and card statements
 - combined bank/card transaction review with manual category, alias, group, and validation updates
@@ -582,6 +594,16 @@ This additive screen is the manual-maintenance console. It reuses the existing b
 - reconciliation and statement output inspection
 - recurrence and monthly ledger visibility
 - live rules and merchant-mapping visibility without removing the legacy rule editor
+
+The operations UI now includes a read-only navigation strip that points operators to the legacy and audit entrypoints when deeper or more specialized work is needed.
+
+Run the specialized audit desktop UI:
+
+```powershell
+python launch_audit_review.py
+```
+
+Use this surface for specialized audit/review work such as duplicate diagnostics, review-queue triage, and audit-oriented transaction inspection across bank and card data.
 
 Process the latest batch without the UI:
 
@@ -777,6 +799,14 @@ Run tests:
 ```powershell
 python -m pytest
 python -m unittest discover -s tests
+```
+
+Pytest now defaults to `-p no:cacheprovider` via repo-level `pytest.ini` so normal runs do not create `.pytest_cache` and related cache-provider temp surfaces.
+
+If empty root-level `pytest-cache-files-*` directories were left behind by earlier runs, remove only those empty directories with:
+
+```powershell
+python scripts/cleanup_empty_pytest_temp_dirs.py
 ```
 
 ## Extending categorization
