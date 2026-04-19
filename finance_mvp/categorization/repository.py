@@ -430,6 +430,28 @@ class CategorizationRepository:
             ).fetchall()
         return tuple(CategoryDefinition(row["category"], row["subcategory"], bool(row["is_active"])) for row in rows)
 
+    def upsert_category_definition(
+        self,
+        category: str,
+        subcategory: str = "",
+        *,
+        is_active: bool = True,
+    ) -> None:
+        category_value = str(category or "").strip()
+        subcategory_value = str(subcategory or "").strip()
+        if not category_value:
+            raise ValueError("Category is required.")
+        with self._connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO categories (category, subcategory, is_active)
+                VALUES (?, ?, ?)
+                ON CONFLICT(category, subcategory) DO UPDATE SET
+                    is_active = excluded.is_active
+                """,
+                (category_value, subcategory_value, 1 if is_active else 0),
+            )
+
     def fetch_rules(self) -> tuple[CategoryRule, ...]:
         with self._connection() as connection:
             rows = connection.execute(
@@ -497,6 +519,22 @@ class CategorizationRepository:
         if row is None:
             return None
         return (row["canonical_merchant"], row["payment_type"])
+
+    def fetch_latest_alias_for_canonical_merchant(self, canonical_merchant: str) -> str | None:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT alias
+                FROM merchant_aliases
+                WHERE canonical_merchant = ?
+                ORDER BY updated_at DESC, alias
+                LIMIT 1
+                """,
+                (canonical_merchant,),
+            ).fetchone()
+        if row is None:
+            return None
+        return str(row["alias"] or "")
 
     def upsert_alias(self, alias: str, canonical_merchant: str, payment_type: str) -> None:
         with self._connection() as connection:
@@ -737,6 +775,18 @@ class CategorizationRepository:
                 ),
             )
             self._replace_rule_conditions(connection, rule.rule_id, self._rule_conditions_for_storage(rule))
+
+    def set_rule_enabled(self, rule_id: int, enabled: bool) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE category_rules SET is_active = ? WHERE rule_id = ?",
+                (1 if enabled else 0, rule_id),
+            )
+
+    def delete_rule(self, rule_id: int) -> None:
+        with self._connection() as connection:
+            connection.execute("DELETE FROM category_rule_conditions WHERE rule_id = ?", (rule_id,))
+            connection.execute("DELETE FROM category_rules WHERE rule_id = ?", (rule_id,))
 
     def _rule_conditions_for_storage(self, rule: CategoryRule) -> tuple[RuleCondition, ...]:
         return rule.conditions or self._legacy_conditions_from_values(
