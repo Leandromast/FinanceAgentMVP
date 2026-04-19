@@ -10,3 +10,4 @@ tests/_scratch/
 *.sqlite3
 desktop.ini
 *.lnk
+pytest-cache-files-*/
